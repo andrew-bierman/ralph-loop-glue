@@ -1,0 +1,47 @@
+# AGENTS.md
+
+Guidance for contributors and autonomous agents working in `andrew-bierman/ralph-loop-glue`.
+
+## Repository Layout & Conventions
+
+- `skills/ralph-loop-glue/SKILL.md` — Core skill definition and loop protocol.
+- `skills/ralph-loop-glue/references/state.md` — State schema and lifecycle rules for `.ralph/<run-id>.json`.
+- `skills/ralph-loop-glue/adapters/` — Harness adapters and setup/stop scripts (`core.mjs`, `setup.mjs`, `stop.mjs`, `pi.mjs`, `opencode/`, `opencode-command.md`, `gemini-command.toml`).
+- `tests/loop.test.mjs` — Unit and adapter contract test suite.
+- `docs/ROADMAP.md` — Go-live roadmap and launch-blocking workstreams (`gasgrid-auto` tracking).
+- Keep `.ralph/<run-id>.json` state files private and excluded from git commits (do not commit runtime state, `.beads/` scratch edits, or local `.gc/` / `plans/` artifacts).
+- Do not modify `skills/ralph-loop-glue/` runtime behavior when working on documentation-only or planning tasks.
+- Use Gitmoji prefixes for commit subjects and squash-merge PR titles (e.g., `📝 ...`, `✨ ...`, `🐛 ...`).
+
+## Verification & Test Commands
+
+Run the full test suite under **both** supported JavaScript runtimes before opening a PR and after merging to `main`:
+
+```sh
+bun test && node --test
+```
+
+Both `bun test` and `node --test` execute `tests/loop.test.mjs` and must pass with 0 failures.
+
+## PR-First Delivery Workflow
+
+All changes to `main` must land through a pull request—never commit or push directly to `main`.
+
+1. **Use an isolated worktree**: Fetch `origin/main` and create a dedicated worktree on a topic branch (avoid `/tmp`, which is tmpfs RAM; use `~/.cache/ralph-loop-glue/worktrees/<branch>`):
+   ```sh
+   git fetch origin main
+   git worktree add -b <topic-branch> ~/.cache/ralph-loop-glue/worktrees/<topic-branch> origin/main
+   ```
+2. **Verify locally**: Run `bun test && node --test` inside the worktree.
+3. **Open a PR & merge**: Push the topic branch, open a PR against `andrew-bierman/ralph-loop-glue` `main`, confirm checks pass, and squash-merge (`gh pr merge --squash --delete-branch`).
+4. **Clean up**: Remove the temporary worktree after merge (`git worktree remove ...`).
+
+## Compound Engineering Learnings (Go-Live Planning & Slicing Run)
+
+Lessons captured from the `rlg-y6m` (`build-basic`) planning, roadmapping, and backlog-slicing run:
+
+- **Separate worktree vs. rig root**: The Gas City rig root (`gc.work_dir`) holds runtime state (`.beads/`, `.gc/`, `plans/`). Always create a clean worktree from `origin/main` and verify `pwd -P` matches the worktree before reading, editing, testing, or committing.
+- **Evidence-grounded slicing**: Inspect `README.md`, `skills/ralph-loop-glue/`, `tests/loop.test.mjs`, GitHub state (`gh issue list`, `gh pr list`), and rig beads (`gc bd list`) before authoring roadmaps or queuing new beads. Never close or delete unrelated open beads.
+- **Explicit PR handling**: When workflow variables set `open_pr=false`, explicitly create, verify, and merge the PR via `gh pr create` and `gh pr merge --squash --delete-branch` when the item's acceptance criteria require landing on `main`.
+- **Actionable `gasgrid-auto` beads**: Every queued launch-blocking bead should map 1-to-1 to a `docs/ROADMAP.md` area and state explicit acceptance criteria (tests pass under `bun test` and `node --test`, CI green on PR, PR merged to `main`, and release/deploy steps documented or completed).
+- **Schema-valid artifacts**: Item summaries (`gc.build.implementation-summary.v1`) must use mapping front matter, `beads/<id>` / `bead:<id>` upstream entries, `covered` coverage statuses, exact `##` headings, and pass `build-artifact-valid.sh` from the launcher rig root before closing the step bead.
