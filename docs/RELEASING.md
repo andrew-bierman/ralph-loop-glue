@@ -31,7 +31,13 @@ npx skills add andrew-bierman/ralph-loop-glue --skill ralph-loop-glue -a claude-
 
 Repeat with `--global` for the global install. Check that Skills CLI resolves the skill definition, state reference, and adapter assets for all five targets. Save the resolved Git revision and any lock entry. From the project install use `.agents/skills/ralph-loop-glue/adapters/setup.mjs`. From the global install use the corresponding path under the disposable home's `.agents/skills/`.
 
-- Run setup with `--dry-run` and confirm it previews the intended writes without changing the seeded configuration.
+In the disposable shell, clear inherited harness configuration overrides before running setup.
+
+```sh
+unset CODEX_HOME PI_CODING_AGENT_DIR CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR XDG_CONFIG_HOME
+```
+
+- Run setup with `--dry-run` for the same targets you plan to configure. Before applying setup, verify that every reported destination is inside the disposable scratch directory and that the seeded configuration is unchanged.
 - Apply setup to a named subset such as `codex pi`. Confirm existing settings survive, only those targets change, and the installed hooks and extensions appear once.
 - Run the same setup again and compare the resulting files with the previous run. Save the commands, output, and pass or fail result with the candidate SHA.
 
