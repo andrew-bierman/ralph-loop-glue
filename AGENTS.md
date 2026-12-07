@@ -18,8 +18,12 @@ Guidance for contributors and autonomous agents working in `andrew-bierman/ralph
 Run the full test suite under **both** supported JavaScript runtimes before opening a PR and after merging to `main`:
 
 ```sh
+mkdir -p "$HOME/.cache/ralph-loop-glue/tmp"
+export TMPDIR="$HOME/.cache/ralph-loop-glue/tmp"
 bun test && node --test
 ```
+
+Both runtimes use the OS temporary directory for test fixtures. Set `TMPDIR` in every test shell, including post-merge verification. Record the SHA from `git rev-parse HEAD` alongside the results.
 
 Both `bun test` and `node --test` execute `tests/loop.test.mjs` and must pass with 0 failures.
 
@@ -43,6 +47,7 @@ Lessons captured from the `rlg-y6m` (`build-basic`) planning, roadmapping, and b
 - **Separate worktree vs. rig root**: The Gas City rig root (`gc.work_dir`) holds runtime state (`.beads/`, `.gc/`, `plans/`). Always create a clean worktree from `origin/main` and verify `pwd -P` matches the worktree before reading, editing, testing, or committing.
 - **Evidence-grounded slicing**: Inspect `README.md`, `skills/ralph-loop-glue/`, `tests/loop.test.mjs`, GitHub state (`gh issue list`, `gh pr list`), and rig beads (`gc bd list`) before authoring roadmaps or queuing new beads. Never close or delete unrelated open beads.
 - **Explicit PR handling**: When workflow variables set `open_pr=false`, explicitly create, verify, and merge the PR via `gh pr create` and `gh pr merge --squash --delete-branch` when the item's acceptance criteria require landing on `main`.
+- **Build-basic handoff**: When the workflow owns publication, hand off the verified topic branch and test results for its exact SHA. The publisher owns the PR. The run operator owns any authorized merge and verifies both named checks on the current head. GitHub can report zero workflows and zero required rules while the local suites pass. Check the Actions inventory and effective rules before treating CI as green.
 - **Actionable `gasgrid-auto` beads**: Every queued launch-blocking bead should map 1-to-1 to a `docs/ROADMAP.md` area (`rlg-9kk`, `rlg-5il`, `rlg-15m`, `rlg-tu3`) and state explicit acceptance criteria (tests pass under `bun test` and `node --test`, CI green on PR, PR merged to `main`, and release/deploy steps documented or completed).
 - **Schema-valid artifacts**: Item summaries (`gc.build.implementation-summary.v1`) must use mapping front matter, `beads/<id>` / `bead:<id>` upstream entries, `covered` coverage statuses, exact `##` headings, and pass `build-artifact-valid.sh` from the launcher rig root before closing the step bead.
 - **Check `origin/main` vs. stale rig `HEAD`**: Always fetch and branch/worktree from `origin/main` rather than trusting the launcher rig's local `HEAD` or cached state, which can lag behind merged PRs (such as PR `#2` and PR `#3`).

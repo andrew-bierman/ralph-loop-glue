@@ -1,82 +1,58 @@
 # 🗺️ Ralph Loop Glue Go-Live Roadmap
 
-This roadmap defines the next go-live slice for `andrew-bierman/ralph-loop-glue` so maintainers and autonomous Gas City (`gasgrid-auto`) workers have a concrete, launch-blocking execution plan.
-
 ## 📍 Current Baseline (Audit Summary)
 
-- **Repository layout**: `README.md`, `LICENSE`, `AGENTS.md` (added via PR `#3`), `docs/ROADMAP.md` (added via PR `#2`), `skills/ralph-loop-glue/SKILL.md`, `skills/ralph-loop-glue/references/state.md`, `skills/ralph-loop-glue/adapters/` (`core.mjs`, `setup.mjs`, `stop.mjs`, `pi.mjs`, `opencode/index.js`, `opencode-command.md`, `gemini-command.toml`), and `tests/loop.test.mjs`.
-- **Unit & contract tests**: `tests/loop.test.mjs` passes 9/9 tests under both `bun test` and `node --test`, exercising state transitions, completion-promise matching, prompt-hook binding (`boundAtStart`), stop-chain recovery, and adapter contracts for Claude Code, Codex, Gemini CLI, Pi, and OpenCode 2.
-- **CI & GitHub state**: No `.github/workflows/` CI workflow exists yet on `origin/main` (tracked by `rlg-9kk`). GitHub has 0 issues (`gh issue list --state all` is empty), 0 milestones, 3 merged PRs (`#1`, `#2`, `#3`), and 1 open PR (`#4`, `docs/go-live-roadmap-rlg-n2dd`, which overlaps `docs/ROADMAP.md` and `AGENTS.md` while also proposing `docs/RELEASING.md`; reconciled/superseded for roadmap alignment).
-- **Harness readiness**: Skills CLI installation has been tested across Claude Code, Codex, OpenCode, Pi, and Gemini CLI, while automatic continuation still requires live end-to-end verification in each target harness (including native Codex inside Omnigent).
-- **Resolved open questions**:
-  - *CI workflow presence*: No `.github/workflows/` workflow is present on `origin/main`; adding it is the first launch-blocking item (`rlg-9kk`).
-  - *Release channel*: Distribution uses `npx skills add andrew-bierman/ralph-loop-glue --skill ralph-loop-glue` paired with GitHub releases/tags (tracked in `rlg-15m`).
+The launch audit ran at **2026-12-07 07:30:09 UTC** against fetched `origin/main` at `02b9a7d015e8e07a4fa479ff07fee271c0009896`. Bun 1.4.6 and Node v26.12.0 each passed nine tests at that revision. The audit found zero open PRs, issues, or milestones, and GitHub reported zero workflows, check runs, or effective rules for `main`. The roadmap worker refreshed open PRs, workflow definitions, and effective rules and got the same empty results. [Audited tree](https://github.com/andrew-bierman/ralph-loop-glue/tree/02b9a7d015e8e07a4fa479ff07fee271c0009896) · [Actions](https://github.com/andrew-bierman/ralph-loop-glue/actions) · [Pull requests](https://github.com/andrew-bierman/ralph-loop-glue/pulls)
 
----
+Go-live is pending. The intake named **8 a.m. Mountain Time** with the date still open. The go-live decision uses the release evidence in [RELEASING.md](RELEASING.md).
 
 ## 🚀 Launch-Blocking Areas
 
-### 1. Automated CI (`bun test` and `node --test`) — `rlg-9kk`
+The queue readback verified four existing P1 beads with the `gasgrid-auto` label and the prerequisites below. All four scopes were already queued, so reconciliation created zero new beads against the requested minimum of three.
 
-**Tracking Bead**: `rlg-9kk` (`gasgrid-auto`, P1)
-**Goal**: Ensure every push and pull request targeting `main` runs automated verification across both supported JavaScript runtimes before merge.
+| Order | Priority | Launch blocker | Bead | Queue prerequisites |
+| --- | --- | --- | --- | --- |
+| 1 | P1 | [Dual-runtime CI](#launch-dual-runtime-ci) | `rlg-csfk` | None |
+| 2 | P1 | [Adapter and state hardening](#launch-adapter-state) | `rlg-kov7` | `rlg-csfk` |
+| 3 | P1 | [Live continuation](#launch-live-continuation) | `rlg-hei8` | `rlg-csfk`, `rlg-kov7` |
+| 4 | P1 | [Skills CLI install and release](#launch-skills-install-release) | `rlg-zoax` | `rlg-csfk` for packaging preparation |
 
-- **Scope**:
-  - Add a GitHub Actions workflow under `.github/workflows/` running on `push` to `main` and `pull_request` targeting `main`.
-  - Execute `bun test` and `node --test` against `tests/loop.test.mjs` so both Bun and Node.js adapter/state contracts are continuously gated.
-  - Confirm branch protection / PR check status reporting works cleanly for automated and human PRs.
-- **Exit Criteria**:
-  - `.github/workflows/` CI workflow is merged to `main` via PR.
-  - Both `bun test` and `node --test` pass in GitHub Actions with 0 failures.
+<a name="launch-dual-runtime-ci"></a>
+<a name="1-automated-ci-bun-test-and-node---test"></a>
 
-### 2. Live Harness Continuation Verification — `rlg-5il`
+### Dual-runtime CI
 
-**Tracking Bead**: `rlg-5il` (`gasgrid-auto`, P1)
-**Goal**: Verify real-session automatic continuation end-to-end across every supported harness, closing the gap noted in `README.md`.
+Contributor guidance landed with both local test commands. The baseline had no CI workflow or enforced check names. [Contributor guidance PR](https://github.com/andrew-bierman/ralph-loop-glue/pull/3) · [Baseline commit](https://github.com/andrew-bierman/ralph-loop-glue/commit/02b9a7d015e8e07a4fa479ff07fee271c0009896)
 
-- **Target Harnesses**:
-  - **Claude Code** (`hooks.UserPromptSubmit` + `hooks.Stop` via `adapters/stop.mjs claude`)
-  - **Codex** (`~/.codex/hooks.json` via `adapters/stop.mjs codex`, including **native Codex inside Omnigent**)
-  - **OpenCode 2** (`adapters/opencode` plugin + `adapters/opencode-command.md`)
-  - **Pi** (`adapters/pi.mjs` extension on `agent_settled`)
-  - **Gemini CLI** (`hooks.BeforeAgent` + `hooks.AfterAgent` via `adapters/stop.mjs gemini` + `adapters/gemini-command.toml`)
-- **Scope**:
-  - Define a repeatable smoke-test matrix and verification procedure covering loop start, pass-marker replay (`retry`), `--max-iterations`, `--completion-promise` (`done`), `cancel`, and `resume`.
-  - Record verified harness versions, configuration caveats (such as hook approval prompts), and any observed continuation failures.
-- **Exit Criteria**:
-  - Live continuation verification matrix and smoke procedure are documented and executed for all 5 harnesses (including native Codex inside Omnigent).
-  - Unit tests (`bun test` and `node --test`) continue to pass with 0 failures.
+**Exit criterion.** The CI worker records successful named Bun and Node checks on the bootstrap PR head and its merged `main` SHA. The run operator lands the bootstrap before the roadmap merge. Andrew or a delegated administrator verifies the applicable rule requires both checks and confirms a missing or failing required check blocks merge. The run operator then records both green checks on the current roadmap PR head.
 
-### 3. Release, Packaging, and Install Readiness — `rlg-15m`
+<a name="launch-adapter-state"></a>
+<a name="4-adapter--state-edge-case-hardening"></a>
 
-**Tracking Bead**: `rlg-15m` (`gasgrid-auto`, P1)
-**Goal**: Guarantee that a new user can install `ralph-loop-glue` via Skills CLI and configure harnesses reliably without manual repair.
+### Adapter and state hardening
 
-- **Scope**:
-  - Verify `npx skills add andrew-bierman/ralph-loop-glue --skill ralph-loop-glue -a claude-code codex opencode pi gemini-cli` (project and `--global` installs) resolves all skill, reference, and adapter assets, alongside GitHub releases/tags as the release channel.
-  - Verify `skills/ralph-loop-glue/adapters/setup.mjs` `--dry-run`, targeted harness selection, and repeated idempotent runs (no duplicate hook entries, safe config merging).
-  - Document a concise release and versioning checklist (pre-release checks, tag/release notes, and post-release install verification).
-- **Exit Criteria**:
-  - `setup.mjs` `--dry-run` and idempotency checks are covered by automated tests and/or verified scripts.
-  - Release and install-verification checklist is documented and merged to `main`.
+Persisted cancel and resume, first-pass owner binding, atomic state replacement with owner-only permissions, and missing-marker recovery are in the audited revision. The suite exercises stale markers, owner mismatch, cancellation, and an active stop event recovering when a pass marker is missing. [Cancel and resume](https://github.com/andrew-bierman/ralph-loop-glue/commit/37311c9c8e291a237841f295e20ab770b10cf004) · [First-pass binding](https://github.com/andrew-bierman/ralph-loop-glue/commit/a3bf471fe82330606cdadf32c7cb2001de7ac2b4) · [Audited contract tests](https://github.com/andrew-bierman/ralph-loop-glue/blob/02b9a7d015e8e07a4fa479ff07fee271c0009896/tests/loop.test.mjs)
 
-### 4. Adapter & State Edge-Case Hardening — `rlg-tu3`
+**Exit criterion.** The adapter worker reproduces and covers confirmed gaps in malformed or partial state, interrupted locks, owner-only writes, and multiple active runs with cancel and resume. Fixtures demonstrate that stale or ambiguous input cannot resume the wrong run. Record the regressions, both local suite results, required PR checks, and merged SHA.
 
-**Tracking Bead**: `rlg-tu3` (`gasgrid-auto`, P1)
-**Goal**: Harden `.ralph/<run-id>.json` state handling, session binding, and stop-chain recovery against real-world edge cases before broad rollout.
+<a name="launch-live-continuation"></a>
+<a name="2-live-harness-continuation-verification"></a>
 
-- **Scope**:
-  - Audit and test `.ralph/<run-id>.json` edge cases: owner-only permissions, malformed/partial JSON recovery, concurrent or multiple active runs (`cancel` disambiguation vs. `cancel <run-id>`), and `resume` rebinding across sessions (`owner` / `boundAtStart`).
-  - Harden hook binding (`UserPromptSubmit` / `BeforeAgent`) and `Stop` / `AfterAgent` stop-chain recovery when a pass marker is missing or an active run is `blocked` / `cancelled`.
-  - Add regression tests in `tests/loop.test.mjs` for every hardened edge case.
-- **Exit Criteria**:
-  - All identified state/hook/recovery edge cases are handled in `skills/ralph-loop-glue/adapters/` with regression tests in `tests/loop.test.mjs`.
-  - `bun test` and `node --test` pass with 0 failures on `main`.
+### Live continuation
 
----
+Contract tests simulate inputs from Claude Code, Codex, Gemini CLI, Pi, and OpenCode. The audit detected Claude Code 2.1.337, Codex 0.174.0, OpenCode 2.1.2, and Pi 1.8.0. Gemini CLI was unavailable on PATH, and live runs remain pending across the matrix. [Audited adapter sources](https://github.com/andrew-bierman/ralph-loop-glue/tree/02b9a7d015e8e07a4fa479ff07fee271c0009896/skills/ralph-loop-glue/adapters)
+
+**Exit criterion.** The harness worker records versioned, disposable sessions in Claude Code, direct Codex, native Codex inside Omnigent, OpenCode 2, Pi, and Gemini CLI. Each session proves start and first-pass ownership, same-session retry, iteration cap, completion promise, cancel, and resume. Attach the tested SHA and both suite results, and assign any unresolved matrix cells, including the Gemini environment or hook approvals, before release approval.
+
+<a name="launch-skills-install-release"></a>
+<a name="3-release-packaging-and-install-readiness"></a>
+
+### Skills CLI install and release
+
+The distribution channel is the public GitHub repository through Skills CLI. A clean project install using Skills CLI 1.10.1 locked the audited revision for all five agent targets. An earlier run verified global installation and full setup idempotency at the same revision. The audit reproduced a five-target setup dry run and a targeted Codex and Pi setup that preserved existing settings and produced identical files on repeat. The release inventory was empty. [Install instructions](../README.md#-install-and-set-up) · [Setup source](../skills/ralph-loop-glue/adapters/setup.mjs) · [Tags](https://github.com/andrew-bierman/ralph-loop-glue/tags) · [Releases](https://github.com/andrew-bierman/ralph-loop-glue/releases)
+
+**Exit criterion.** After CI is available, the packaging worker verifies clean project and global installs, dry run, target selection, configuration preservation, and idempotency on the candidate. Release authorization also depends on adapter and live continuation evidence, green checks, and the roadmap merge. Record the approved source SHA, release notes, rollback SHA, and independently verified installs from the released payload. Andrew owns the release decision. [Release checklist](RELEASING.md)
 
 ## 📋 Execution & Delivery Rules
 
-- All changes to `main` must land via pull request with passing `bun test` and `node --test` checks.
-- Keep `.ralph/<run-id>.json` state files private and excluded from commits.
-- Track each launch-blocking area as an independent `gasgrid-auto` bead with explicit acceptance criteria (tests pass, CI green on PR, PR merged to `main`, and release/deploy steps documented or completed).
+The build-basic publisher opens or updates the roadmap PR from the verified topic branch. The run operator records its URL and current head, waits for the required Bun and Node checks, and merges after those checks pass. After merge, the operator verifies the merge SHA is on freshly fetched `origin/main`, reruns both suites in a clean worktree at that SHA, and links the merged PR on source bead `rlg-vvtw`. Keep `.ralph/` state and credentials private. [Contributor guidance](../AGENTS.md) · [Release gates and evidence](RELEASING.md)
