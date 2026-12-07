@@ -4,17 +4,21 @@ This roadmap defines the next go-live slice for `andrew-bierman/ralph-loop-glue`
 
 ## 📍 Current Baseline (Audit Summary)
 
-- **Repository layout**: `README.md`, `LICENSE`, `skills/ralph-loop-glue/SKILL.md`, `skills/ralph-loop-glue/references/state.md`, `skills/ralph-loop-glue/adapters/` (`core.mjs`, `setup.mjs`, `stop.mjs`, `pi.mjs`, `opencode/index.js`, `opencode-command.md`, `gemini-command.toml`), and `tests/loop.test.mjs`.
+- **Repository layout**: `README.md`, `LICENSE`, `AGENTS.md` (added via PR `#3`), `docs/ROADMAP.md` (added via PR `#2`), `skills/ralph-loop-glue/SKILL.md`, `skills/ralph-loop-glue/references/state.md`, `skills/ralph-loop-glue/adapters/` (`core.mjs`, `setup.mjs`, `stop.mjs`, `pi.mjs`, `opencode/index.js`, `opencode-command.md`, `gemini-command.toml`), and `tests/loop.test.mjs`.
 - **Unit & contract tests**: `tests/loop.test.mjs` passes 9/9 tests under both `bun test` and `node --test`, exercising state transitions, completion-promise matching, prompt-hook binding (`boundAtStart`), stop-chain recovery, and adapter contracts for Claude Code, Codex, Gemini CLI, Pi, and OpenCode 2.
-- **CI & GitHub state**: No `.github/workflows/` CI workflow exists yet; GitHub has 0 open issues, 0 milestones, and 0 open pull requests.
+- **CI & GitHub state**: No `.github/workflows/` CI workflow exists yet on `origin/main` (tracked by `rlg-9kk`). GitHub has 0 issues (`gh issue list --state all` is empty), 0 milestones, 3 merged PRs (`#1`, `#2`, `#3`), and 1 open PR (`#4`, `docs/go-live-roadmap-rlg-n2dd`, which overlaps `docs/ROADMAP.md` and `AGENTS.md` while also proposing `docs/RELEASING.md`; reconciled/superseded for roadmap alignment).
 - **Harness readiness**: Skills CLI installation has been tested across Claude Code, Codex, OpenCode, Pi, and Gemini CLI, while automatic continuation still requires live end-to-end verification in each target harness (including native Codex inside Omnigent).
+- **Resolved open questions**:
+  - *CI workflow presence*: No `.github/workflows/` workflow is present on `origin/main`; adding it is the first launch-blocking item (`rlg-9kk`).
+  - *Release channel*: Distribution uses `npx skills add andrew-bierman/ralph-loop-glue --skill ralph-loop-glue` paired with GitHub releases/tags (tracked in `rlg-15m`).
 
 ---
 
 ## 🚀 Launch-Blocking Areas
 
-### 1. Automated CI (`bun test` and `node --test`)
+### 1. Automated CI (`bun test` and `node --test`) — `rlg-9kk`
 
+**Tracking Bead**: `rlg-9kk` (`gasgrid-auto`, P1)
 **Goal**: Ensure every push and pull request targeting `main` runs automated verification across both supported JavaScript runtimes before merge.
 
 - **Scope**:
@@ -25,8 +29,9 @@ This roadmap defines the next go-live slice for `andrew-bierman/ralph-loop-glue`
   - `.github/workflows/` CI workflow is merged to `main` via PR.
   - Both `bun test` and `node --test` pass in GitHub Actions with 0 failures.
 
-### 2. Live Harness Continuation Verification
+### 2. Live Harness Continuation Verification — `rlg-5il`
 
+**Tracking Bead**: `rlg-5il` (`gasgrid-auto`, P1)
 **Goal**: Verify real-session automatic continuation end-to-end across every supported harness, closing the gap noted in `README.md`.
 
 - **Target Harnesses**:
@@ -42,20 +47,22 @@ This roadmap defines the next go-live slice for `andrew-bierman/ralph-loop-glue`
   - Live continuation verification matrix and smoke procedure are documented and executed for all 5 harnesses (including native Codex inside Omnigent).
   - Unit tests (`bun test` and `node --test`) continue to pass with 0 failures.
 
-### 3. Release, Packaging, and Install Readiness
+### 3. Release, Packaging, and Install Readiness — `rlg-15m`
 
+**Tracking Bead**: `rlg-15m` (`gasgrid-auto`, P1)
 **Goal**: Guarantee that a new user can install `ralph-loop-glue` via Skills CLI and configure harnesses reliably without manual repair.
 
 - **Scope**:
-  - Verify `npx skills add andrew-bierman/ralph-loop-glue --skill ralph-loop-glue -a claude-code codex opencode pi gemini-cli` (project and `--global` installs) resolves all skill, reference, and adapter assets.
+  - Verify `npx skills add andrew-bierman/ralph-loop-glue --skill ralph-loop-glue -a claude-code codex opencode pi gemini-cli` (project and `--global` installs) resolves all skill, reference, and adapter assets, alongside GitHub releases/tags as the release channel.
   - Verify `skills/ralph-loop-glue/adapters/setup.mjs` `--dry-run`, targeted harness selection, and repeated idempotent runs (no duplicate hook entries, safe config merging).
   - Document a concise release and versioning checklist (pre-release checks, tag/release notes, and post-release install verification).
 - **Exit Criteria**:
   - `setup.mjs` `--dry-run` and idempotency checks are covered by automated tests and/or verified scripts.
   - Release and install-verification checklist is documented and merged to `main`.
 
-### 4. Adapter & State Edge-Case Hardening
+### 4. Adapter & State Edge-Case Hardening — `rlg-tu3`
 
+**Tracking Bead**: `rlg-tu3` (`gasgrid-auto`, P1)
 **Goal**: Harden `.ralph/<run-id>.json` state handling, session binding, and stop-chain recovery against real-world edge cases before broad rollout.
 
 - **Scope**:
