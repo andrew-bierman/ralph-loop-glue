@@ -83,32 +83,34 @@ Inspect `.ralph/<run-id>.json` in the disposable directory after each step.
 ## 3. Harness-Specific Wiring & Caveats Checklists
 
 ### Claude Code
-- [ ] **Hooks**: `hooks.UserPromptSubmit` and `hooks.Stop` configured in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) pointing to `bun "<SKILL_DIR>/adapters/stop.mjs" claude`.
-- [ ] **Caveats**:
+- [x] **Hooks**: `hooks.UserPromptSubmit` and `hooks.Stop` configured in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) pointing to `bun "<SKILL_DIR>/adapters/stop.mjs" claude`.
+- [x] **Caveats**:
   - Restart Claude Code after modifying `settings.json`.
   - Uses an absolute `bun` path (or `node`) if the harness environment does not inherit user `PATH`.
-  - `Stop` relies on `last_assistant_message`; once `boundAtStart` is `true`, a `Stop` event in the continuation chain can recover a missing pass marker.
+  - `Stop` relies on `last_assistant_message`; once `boundAtStart` is `true`, a `Stop` event in the continuation chain can recover a missing pass marker (so a prompt without a marker or promise will still replay until `--max-iterations` or `cancel`).
+  - Verified in headless `claude -p --dangerously-skip-permissions` (`2.1.339`) with isolated `CLAUDE_CONFIG_DIR`.
 
 ### Codex (CLI & Native Codex inside Omnigent)
-- [ ] **Hooks**: `hooks.UserPromptSubmit` and `hooks.Stop` configured in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`) pointing to `bun "<SKILL_DIR>/adapters/stop.mjs" codex`.
+- [x] **Hooks**: `hooks.UserPromptSubmit` and `hooks.Stop` configured in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`) pointing to `bun "<SKILL_DIR>/adapters/stop.mjs" codex` (verified `hooks` feature `stable: true` in `codex-cli 0.174.0`).
 - [ ] **Caveats**:
   - Approve the hook prompt in Codex if prompted on first run.
   - Restart Codex after updating `hooks.json`.
-  - For **native Codex inside Omnigent**: verify whether Omnigent shares `~/.codex/hooks.json` or uses an isolated `CODEX_HOME`, and record any Omnigent UI hook-approval or session-id differences.
+  - For **native Codex inside Omnigent**: verify whether Omnigent shares `~/.codex/hooks.json` or uses an isolated `CODEX_HOME`, and record any Omnigent UI hook-approval or session-id differences. (Blocked in headless worker: `omnigent` binary/GUI unavailable; `codex exec` blocked by ChatGPT usage limit.)
 
 ### OpenCode 2
-- [ ] **Plugin**: `<SKILL_DIR>/adapters/opencode` added to `plugins` in `opencode.json` / `opencode.jsonc`, or ESM re-export installed at `~/.config/opencode/plugins/ralph-loop-glue.js` (respecting `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`).
-- [ ] **Command**: `<SKILL_DIR>/adapters/opencode-command.md` copied to `~/.config/opencode/commands/ralph-loop-glue.md`.
+- [x] **Plugin**: `<SKILL_DIR>/adapters/opencode` added to `plugins` in `opencode.json` / `opencode.jsonc`, or ESM re-export installed at `~/.config/opencode/plugins/ralph-loop-glue.js` (respecting `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`).
+- [x] **Command**: `<SKILL_DIR>/adapters/opencode-command.md` copied to `~/.config/opencode/commands/ralph-loop-glue.md`.
 - [ ] **Caveats**:
   - Subscribes to `session.execution.succeeded` and hooks `prompt`.
   - Restart OpenCode 2 after installing the plugin and command.
+  - `opencode run` (`v2.1.2`) does not accept `--command`; pass `/ralph-loop-glue ...` as the prompt message. (Live execution blocked by provider quota/balance limits on `zai` and `opencode-go`.)
 
 ### Pi
-- [ ] **Extension**: `~/.pi/agent/extensions/ralph-loop-glue.ts` (or `$PI_CODING_AGENT_DIR/extensions/ralph-loop-glue.ts`) re-exports `<SKILL_DIR>/adapters/pi.mjs`.
+- [x] **Extension**: `~/.pi/agent/extensions/ralph-loop-glue.ts` (or `$PI_CODING_AGENT_DIR/extensions/ralph-loop-glue.ts`) re-exports `<SKILL_DIR>/adapters/pi.mjs`.
 - [ ] **Caveats**:
   - Listens to `before_agent_start` and `agent_settled`.
   - Requires a Pi version that supports the `agent_settled` extension event; record the minimum verified Pi version.
-  - Invoke with `/skill:ralph-loop-glue`.
+  - Invoke with `/skill:ralph-loop-glue`. (`pi 1.8.0` live execution blocked by ChatGPT subscription sharing usage limit / `zai` balance.)
 
 ### Gemini CLI
 - [ ] **Hooks**: `hooks.BeforeAgent` and `hooks.AfterAgent` configured in `~/.gemini/settings.json` pointing to `bun "<SKILL_DIR>/adapters/stop.mjs" gemini`.
@@ -116,6 +118,7 @@ Inspect `.ralph/<run-id>.json` in the disposable directory after each step.
 - [ ] **Caveats**:
   - Gemini CLI may prompt to approve skill activation or enable the hook.
   - Restart Gemini CLI after editing `settings.json` or adding the command TOML.
+  - (`gemini` binary not installed in worker environment.)
 
 ## 4. Verification Results Matrix (5 Harnesses x 6 Scenarios)
 
@@ -123,8 +126,8 @@ Record `Status` per scenario as `pass`, `fail`, or `blocked` (with the exact mis
 
 | Harness | Verified Version | Loop Start | Pass-Marker Replay (`retry`) | `--max-iterations` | `--completion-promise` (`done`) | `cancel` | `resume` | Date | Caveats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | _TBD_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _TBD_ | — |
-| Codex (CLI & Native Omnigent) | _TBD_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _TBD_ | — |
-| OpenCode 2 | _TBD_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _TBD_ | — |
-| Pi | _TBD_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _TBD_ | — |
-| Gemini CLI | _TBD_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _TBD_ | — |
+| Claude Code | `2.1.339` | `pass` | `pass` | `pass` | `pass` | `pass` | `pass` | `2026-12-07` | Verified via `claude -p --dangerously-skip-permissions` with isolated `CLAUDE_CONFIG_DIR`. `UserPromptSubmit` bound `owner: "claude:<uuid>"` and `boundAtStart: true`; `Stop` recovered missing markers until limit/promise/cancel. |
+| Codex (CLI & Native Omnigent) | `codex-cli 0.174.0` (CLI); Omnigent N/A | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `2026-12-07` | `hooks` feature `stable: true` and `hooks.json` wired via `setup.mjs`, but `codex exec` hit ChatGPT usage limit (resets Dec 10, 2026 1:28 AM). `omnigent` binary/GUI session unavailable in headless worker. |
+| OpenCode 2 | `opencode v2.1.2` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `2026-12-07` | `commands/ralph-loop-glue.md` and `plugins/ralph-loop-glue.js` wired via `setup.mjs`, but `opencode run --standalone --auto` hit provider limits (`zai`: insufficient balance; `opencode-go`: monthly usage limit reached). |
+| Pi | `1.8.0` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `2026-12-07` | `extensions/ralph-loop-glue.ts` wired via `setup.mjs`, but `pi -p` hit ChatGPT subscription sharing usage limit (`zai` also has insufficient balance). |
+| Gemini CLI | _not installed_ | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `2026-12-07` | `gemini` binary not found on `PATH` in worker environment. |
