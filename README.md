@@ -20,7 +20,7 @@ Skills CLI installs the skill and its adapter files. Then run this once to confi
 bun .agents/skills/ralph-loop-glue/adapters/setup.mjs
 ```
 
-For a global install, use `~/.agents/skills/ralph-loop-glue/adapters/setup.mjs`. The setup can also be run from the skill. For example, type `$ralph-loop-glue setup` in Codex or `/ralph-loop-glue setup` in Claude Code. It uses your existing user config directories. Append harness names such as `codex pi` to select specific targets or `--dry-run` to preview changes. Restart the affected harnesses afterward and approve any hook the harness prompts you to review.
+For a global install, use `~/.agents/skills/ralph-loop-glue/adapters/setup.mjs`. The setup can also be run from the skill. For example, type `$ralph-loop-glue setup` in Codex or `/ralph-loop-glue setup` in Claude Code. It uses your existing user config directories and writes the absolute `bun` binary path (`process.execPath`) into hook commands so harnesses do not depend on login-shell `PATH`. Append harness names such as `codex pi` to select specific targets or `--dry-run` to preview changes. Restart the affected harnesses afterward and approve any hook the harness prompts you to review.
 
 ## 🚀 Start a loop
 
@@ -89,4 +89,23 @@ Copy `SKILL_DIR/adapters/gemini-command.toml` to `~/.gemini/commands/ralph-loop-
 
 ## 🧪 What’s been tested
 
-Run `bun test` or `node --test` to exercise the state transitions and adapter contracts. Skills CLI installation has been tested for Claude Code, Codex, OpenCode, Pi, and Gemini CLI. Automatic continuation still needs live verification in each harness, including native Codex inside Omnigent.
+Run `bun test` or `node --test` to exercise the state transitions and adapter contracts. Skills CLI installation has been tested for Claude Code, Codex, OpenCode, Pi, and Gemini CLI.
+
+See [docs/live-verification.md](docs/live-verification.md) for the repeatable 6-scenario smoke procedure, harness wiring checklists, and full verification matrix (recorded 2026-12-07):
+
+| Harness | Version | Live Smoke Status | Notes |
+| --- | --- | --- | --- |
+| Claude Code | `2.1.339` | `pass` (6/6 scenarios) | Verified in headless `claude -p --dangerously-skip-permissions` with isolated `CLAUDE_CONFIG_DIR`. |
+| Codex (CLI & Native Omnigent) | `codex-cli 0.174.0` (CLI); Omnigent N/A | `blocked` | `hooks` feature `stable: true` and `~/.codex/hooks.json` wired via `setup.mjs`; `codex exec` hit ChatGPT usage limit and Omnigent GUI was unavailable in the headless worker. |
+| OpenCode 2 | `opencode v2.1.2` | `blocked` | Plugin and command wired via `setup.mjs`; `opencode run` hit provider quota/balance limits (`zai`, `opencode-go`). |
+| Pi | `1.8.0` | `blocked` | Extension wired via `setup.mjs`; `pi -p` hit provider usage/balance limits. |
+| Gemini CLI | _not installed_ | `blocked` | `gemini` binary not installed in the worker environment. |
+
+### Key configuration caveats
+
+- **Restarts & hook approvals**: Restart each affected harness after running `setup.mjs` or editing hook/plugin/extension configs, and approve any hook or skill activation prompts (Codex, Gemini CLI).
+- **Bun path resolution**: `setup.mjs` writes `process.execPath` (the absolute `bun` path) into hook commands so harnesses do not rely on login-shell `PATH`. When wiring hooks manually, use an absolute `bun` path or `node`.
+- **Claude Code `Stop` recovery**: Once `UserPromptSubmit` binds `owner` and `boundAtStart: true`, `Stop` can recover a missing pass marker in an active continuation chain until `--max-iterations`, `--completion-promise`, or `cancel`.
+- **OpenCode 2 `opencode run`**: `opencode run` (`v2.1.2`) does not accept `--command`; pass `/ralph-loop-glue ...` as the prompt message.
+- **Pi `agent_settled` requirement**: The Pi extension listens to `before_agent_start` and `agent_settled`, so it requires a Pi version supporting the `agent_settled` extension event.
+- **Omnigent native Codex**: Live verification is still needed in an interactive Omnigent session to confirm whether Omnigent shares `~/.codex/hooks.json` or uses an isolated `CODEX_HOME`, along with any UI hook-approval or session-ID differences.
