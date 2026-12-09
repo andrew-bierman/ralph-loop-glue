@@ -14,12 +14,17 @@ Ralph Loop Glue is distributed from [the public GitHub repository](https://githu
    node --test
    ```
 
-2. Record the CI bootstrap PR and its named Bun and Node checks on the PR head and merged `main`. For the roadmap PR, use `gh pr view <number> --json headRefOid,mergeStateStatus,statusCheckRollup` and `gh pr checks <number> --required`. Compare the check names against the effective rule and record their run links and exact head SHA. Repeat verification if the head changes, and rerun both local suites if the head or base changed since the previous proof. After merge, verify the merge SHA is on fetched `origin/main`, rerun both suites at that SHA, and add the merged PR link to source bead `rlg-vvtw`. [Actions](https://github.com/andrew-bierman/ralph-loop-glue/actions)
+2. Record the CI bootstrap PR and its required checks emitted by `.github/workflows/ci.yml` (`Bun Test` from job `bun-test`, and `Node Test` from job `node-test`) on the PR head and merged `main`. For the roadmap PR, use `gh pr view <number> --json headRefOid,mergeStateStatus,statusCheckRollup` and `gh pr checks <number> --required`. Compare the check names (`Bun Test` and `Node Test`) against the effective rule and record their run links and exact head SHA. Repeat verification if the head changes, and rerun both local suites if the head or base changed since the previous proof. After merge, verify the merge SHA is on fetched `origin/main`, rerun both suites at that SHA, and add the merged PR link to source bead `rlg-vvtw`. [Actions](https://github.com/andrew-bierman/ralph-loop-glue/actions)
 3. Link the closed adapter/state and live continuation gates with their tested SHA, regression and live session evidence, and any required check runs. Prepare the release notes, candidate and rollback SHAs, and project and global-install receipts under `rlg-zoax`. Include runtime, Skills CLI, and harness versions.
 
 ## Configure the branch rule
 
-After `rlg-csfk` supplies the two check names and run links, Andrew or a delegated GitHub repository administrator opens **Settings → Rules → Rulesets**, selects or creates an active branch ruleset targeting `main`, adds both names under required status checks, and saves. Confirm the effective rule includes both checks and that a PR with a missing or failing required check is blocked. Attach the rule and verification evidence to the CI bead. [Repository settings](https://github.com/andrew-bierman/ralph-loop-glue/settings)
+Andrew or a delegated GitHub repository administrator opens **Settings → Rules → Rulesets**, selects or creates an active branch ruleset targeting `main`, adds the two exact required status check names emitted by `.github/workflows/ci.yml`, and saves:
+
+- `Bun Test` (job `bun-test`, running `bun test`)
+- `Node Test` (job `node-test`, running `node --test`)
+
+Confirm the effective rule includes both `Bun Test` and `Node Test`, and that a PR with a missing or failing required check is blocked. Attach the rule and verification evidence (including run links from `rlg-csfk`) to the CI bead. [Repository settings](https://github.com/andrew-bierman/ralph-loop-glue/settings)
 
 ## Verify Skills CLI and setup
 
