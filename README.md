@@ -109,3 +109,7 @@ See [docs/live-verification.md](docs/live-verification.md) for the repeatable 6-
 - **OpenCode 2 `opencode run`**: `opencode run` (`v2.1.2`) does not accept `--command`; pass `/ralph-loop-glue ...` as the prompt message.
 - **Pi `agent_settled` requirement**: The Pi extension listens to `before_agent_start` and `agent_settled`, so it requires a Pi version supporting the `agent_settled` extension event.
 - **Omnigent native Codex**: Live verification is still needed in an interactive Omnigent session to confirm whether Omnigent shares `~/.codex/hooks.json` or uses an isolated `CODEX_HOME`, along with any UI hook-approval or session-ID differences.
+
+## 📦 Release
+
+Maintainers cutting a release can follow the checklist in [docs/RELEASE.md](docs/RELEASE.md).
