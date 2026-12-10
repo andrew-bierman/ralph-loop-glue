@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -150,5 +150,48 @@ test('prompt hooks bind a loop before its first assistant response', (t) => {
       : { hook_event_name: 'Stop', last_assistant_message: 'Still working.' })
     assert.match(JSON.parse(finish.stdout).reason, /pass 2/)
     assert.equal(state().iteration, 2)
+  }
+})
+
+test('setup.mjs opencode parses JSONC with comments and trailing commas under bun and node', (t) => {
+  const setupScript = fileURLToPath(new URL('../skills/ralph-loop-glue/adapters/setup.mjs', import.meta.url))
+  const pluginPath = fileURLToPath(new URL('../skills/ralph-loop-glue/adapters/opencode', import.meta.url))
+  const runtimes = ['bun', 'node'].filter(bin => spawnSync(bin, ['--version'], { encoding: 'utf8' }).status === 0)
+  assert.ok(runtimes.length >= 1)
+
+  for (const runtime of runtimes) {
+    // Case 1: opencode.jsonc already lists the plugin, with comments, trailing commas, and comment-like strings
+    const configuredDir = mkdtempSync(join(tmpdir(), 'ralph-setup-configured-'))
+    t.after(() => rmSync(configuredDir, { force: true, recursive: true }))
+    writeFileSync(join(configuredDir, 'opencode.jsonc'), [
+      '{',
+      '  // line comment',
+      '  /* block comment */',
+      '  "note": "keep // and /* not a comment */ and ,] inside string",',
+      '  "plugins": [',
+      `    ${JSON.stringify(pluginPath)}, // trailing comma with comment`,
+      '  ],',
+      '}',
+    ].join('\n'))
+
+    const configuredResult = spawnSync(runtime, [setupScript, 'opencode'], {
+      env: { ...process.env, OPENCODE_CONFIG_DIR: configuredDir },
+      encoding: 'utf8',
+    })
+    assert.equal(configuredResult.status, 0, configuredResult.stderr)
+    assert.equal(existsSync(join(configuredDir, 'commands', 'ralph-loop-glue.md')), true)
+    assert.equal(existsSync(join(configuredDir, 'plugins', 'ralph-loop-glue.js')), false)
+
+    // Case 2: opencode.jsonc does not list the plugin, so plugins/ralph-loop-glue.js is installed
+    const unconfiguredDir = mkdtempSync(join(tmpdir(), 'ralph-setup-unconfigured-'))
+    t.after(() => rmSync(unconfiguredDir, { force: true, recursive: true }))
+    writeFileSync(join(unconfiguredDir, 'opencode.jsonc'), '{\n  // empty\n  "plugins": ["https://example.com//other",],\n}\n')
+
+    const unconfiguredResult = spawnSync(runtime, [setupScript, 'opencode'], {
+      env: { ...process.env, OPENCODE_CONFIG_DIR: unconfiguredDir },
+      encoding: 'utf8',
+    })
+    assert.equal(unconfiguredResult.status, 0, unconfiguredResult.stderr)
+    assert.equal(existsSync(join(unconfiguredDir, 'plugins', 'ralph-loop-glue.js')), true)
   }
 })

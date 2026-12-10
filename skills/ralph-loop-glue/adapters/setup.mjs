@@ -71,6 +71,67 @@ function addHooks(harness, filename, ...events) {
   write(path, JSON.stringify(config, null, 2) + '\n', before)
 }
 
+function parseJsonc(text) {
+  if (typeof Bun !== 'undefined' && typeof Bun.JSONC?.parse === 'function') {
+    return Bun.JSONC.parse(text)
+  }
+  let noComments = ''
+  let inString = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\' && i + 1 < text.length) {
+        noComments += ch + text[++i]
+      } else {
+        if (ch === '"') inString = false
+        noComments += ch
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      noComments += ch
+    } else if (ch === '/' && text[i + 1] === '/') {
+      i += 2
+      while (i < text.length && text[i] !== '\n' && text[i] !== '\r') i++
+      if (i < text.length) noComments += text[i]
+    } else if (ch === '/' && text[i + 1] === '*') {
+      i += 2
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++
+      i++
+      noComments += ' '
+    } else {
+      noComments += ch
+    }
+  }
+  let clean = ''
+  inString = false
+  for (let i = 0; i < noComments.length; i++) {
+    const ch = noComments[i]
+    if (inString) {
+      if (ch === '\\' && i + 1 < noComments.length) {
+        clean += ch + noComments[++i]
+      } else {
+        if (ch === '"') inString = false
+        clean += ch
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      clean += ch
+    } else if (ch === ',') {
+      let j = i + 1
+      while (j < noComments.length && /\s/.test(noComments[j])) j++
+      if (noComments[j] === '}' || noComments[j] === ']') continue
+      clean += ch
+    } else {
+      clean += ch
+    }
+  }
+  return JSON.parse(clean)
+}
+
 function configure(harness) {
   const root = paths[harness]
   switch (harness) {
@@ -86,7 +147,7 @@ function configure(harness) {
       installFile(join(root, 'commands', 'ralph-loop-glue.md'), readFileSync(join(adapters, 'opencode-command.md'), 'utf8'))
       const configured = ['opencode.json', 'opencode.jsonc'].some(name => {
         const config = read(join(root, name))
-        return config && Bun.JSONC.parse(config).plugins?.includes(plugin)
+        return config && parseJsonc(config)?.plugins?.includes(plugin)
       })
       if (!configured) {
         installFile(join(root, 'plugins', 'ralph-loop-glue.js'), 'export { default } from ' + JSON.stringify(pathToFileURL(join(plugin, 'index.js')).href) + '\n')
