@@ -46,7 +46,7 @@ Try a five-pass run with a clear finish line. The options match Anthropic’s pl
 
 ### ⏸️ Interrupt, resume, or cancel
 
-Each run stores its prompt and pass count in `.ralph/<run-id>.json` in the session's working directory. Use the same skill invocation with `resume <run-id>` or `cancel`. If several runs are active, use `cancel <run-id>`. Use the harness's interrupt control to stop an active turn immediately. Keep the state file private and out of commits.
+Each run stores its prompt and pass count in `.ralph/<run-id>.json` in the session's working directory (written with `0o600` owner-only permissions; symlinks are ignored and stale `.lock` directories older than 60s are recovered automatically). Use the same skill invocation with `resume <run-id>` (which rebinds the run to the new session when resumed across sessions) or `cancel`. If several runs are active, implicit continuation will not guess and `cancel` requires `cancel <run-id>`. Use the harness's interrupt control to stop an active turn immediately. Keep the state file private and out of commits.
 
 ## 🔌 Wire up hooks by hand
 
