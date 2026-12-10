@@ -4,7 +4,9 @@ export default {
   id: 'ralph-loop-glue',
   async setup(ctx) {
     const admission = await ctx.session.hook('prompt', event => {
-      const context = sessionContext(event.prompt.text, 'opencode:' + event.sessionID)
+      const sessionID = event?.sessionID
+      if (typeof sessionID !== 'string' || sessionID.length === 0) return
+      const context = sessionContext(event?.prompt?.text, 'opencode:' + sessionID)
       if (context) event.prompt.text += '\n\n' + context
     })
     const controller = new AbortController()
@@ -14,17 +16,21 @@ export default {
     })
     void (async () => {
       for await (const event of events) {
-        const sessionID = event.data.sessionID
-        if (!sessionID) continue
+        const sessionID = event?.data?.sessionID
+        if (typeof sessionID !== 'string' || sessionID.length === 0) continue
         try {
           const messages = await ctx.session.context({ sessionID })
-          const last = messages.at(-1)?.type === 'idle' ? messages.at(-2) : messages.at(-1)
+          const last = messages?.at(-1)?.type === 'idle' ? messages.at(-2) : messages?.at(-1)
           if (last?.type !== 'assistant' || last.finish !== 'stop') continue
-          const message = last.content.filter(part => part.type === 'text').map(part => part.text).join('\n')
+          const message = typeof last.content === 'string'
+            ? last.content
+            : Array.isArray(last.content)
+              ? last.content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
+              : ''
           const text = nextPrompt({ cwd: event.location?.directory ?? ctx.location.directory, session: 'opencode:' + sessionID, message })
           if (text) await ctx.session.prompt({ sessionID, text, delivery: 'queue' })
         } catch (error) {
-          console.error('Ralph continuation skipped:', error.message)
+          console.error('Ralph continuation skipped:', error?.message ?? String(error))
         }
       }
     })().catch(error => {
