@@ -1,21 +1,91 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 
 const marker = /^\[ralph:([a-f0-9]{32}):([1-9]\d*):(retry|done|blocked)\]$/
+const runFilePattern = /^[a-f0-9]{32}\.json$/
+const runIdPattern = /^[a-f0-9]{32}$/
+
+function readState(file) {
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
+  }
+}
+
+function writeStateAtomic(file, state) {
+  const stage = file + '.' + randomUUID()
+  try {
+    writeFileSync(stage, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+    chmodSync(stage, 0o600)
+    renameSync(stage, file)
+  } finally {
+    if (lstatSync(stage, { throwIfNoEntry: false })) unlinkSync(stage)
+  }
+}
 
 function findActiveRun(directory, session, continuing) {
   const matches = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !/^[a-f0-9]{32}\.json$/.test(entry.name)) continue
-    try {
-      const state = JSON.parse(readFileSync(join(directory, entry.name), 'utf8'))
-      if (state?.status === 'active' && state.owner === session && (continuing || state.boundAtStart === true)) matches.push(entry.name.slice(0, -5))
-    } catch (error) {
-      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
-    }
+    if (!entry.isFile() || !runFilePattern.test(entry.name)) continue
+    const state = readState(join(directory, entry.name))
+    if (state?.status === 'active' && state.owner === session && (continuing || state.boundAtStart === true)) matches.push(entry.name.slice(0, -5))
   }
   return matches.length === 1 ? matches[0] : undefined
+}
+
+export function listActiveRuns(cwd) {
+  if (typeof cwd !== 'string' || !isAbsolute(cwd)) return []
+  const directory = join(cwd, '.ralph')
+  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return []
+  const runs = []
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isFile() || !runFilePattern.test(entry.name)) continue
+    const state = readState(join(directory, entry.name))
+    if (state?.status === 'active') runs.push({ ...state, id: entry.name.slice(0, -5) })
+  }
+  return runs.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export function cancelRun(cwd, runId) {
+  if (typeof cwd !== 'string' || !isAbsolute(cwd)) return { cancelled: false, reason: 'not_found' }
+  const directory = join(cwd, '.ralph')
+  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return { cancelled: false, reason: 'not_found' }
+
+  let targetId = runId
+  if (targetId === undefined) {
+    const activeRuns = listActiveRuns(cwd)
+    if (activeRuns.length === 0) return { cancelled: false, reason: 'not_found' }
+    if (activeRuns.length > 1) return { cancelled: false, reason: 'ambiguous', activeIds: activeRuns.map(run => run.id) }
+    targetId = activeRuns[0].id
+  } else if (typeof targetId !== 'string' || !runIdPattern.test(targetId)) {
+    return { cancelled: false, reason: 'not_found' }
+  }
+
+  const file = join(directory, targetId + '.json')
+  const lock = file + '.lock'
+  try {
+    mkdirSync(lock)
+  } catch (error) {
+    if (error.code === 'EEXIST') return { cancelled: false, reason: 'locked' }
+    throw error
+  }
+
+  try {
+    const state = readState(file)
+    if (state?.status !== 'active') return { cancelled: false, reason: 'not_found' }
+    state.status = 'cancelled'
+    writeStateAtomic(file, state)
+    return { cancelled: true, id: targetId }
+  } finally {
+    try {
+      rmdirSync(lock)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
 }
 
 export function sessionContext(prompt, session) {
@@ -37,14 +107,26 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
   try {
     mkdirSync(lock)
   } catch (error) {
-    if (error.code === 'EEXIST') return
-    throw error
+    if (error.code !== 'EEXIST') throw error
+    const stat = lstatSync(lock, { throwIfNoEntry: false })
+    if (!stat || Date.now() - stat.mtimeMs <= 60_000) return
+    try {
+      rmdirSync(lock)
+    } catch (rmError) {
+      if (rmError.code !== 'ENOENT') return
+    }
+    try {
+      mkdirSync(lock)
+    } catch (retryError) {
+      if (retryError.code === 'EEXIST') return
+      throw retryError
+    }
   }
 
   try {
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return
-    const state = JSON.parse(readFileSync(file, 'utf8'))
-    if (state?.status !== 'active' || (state.owner && state.owner !== session)) return
+    const state = readState(file)
+    if (state?.status !== 'active') return
+    if (state.owner !== undefined && (typeof state.owner !== 'string' || !state.owner || state.owner !== session)) return
     if (!Number.isSafeInteger(state.iteration) || state.iteration < 1) return
     if (match ? state.iteration !== Number(match[2]) : state.owner !== session || (!continuing && state.boundAtStart !== true)) return
     if (!Number.isSafeInteger(state.limit) || state.limit < 0) return
@@ -63,19 +145,17 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
     else if (state.iteration === state.limit || state.iteration === Number.MAX_SAFE_INTEGER) state.status = 'exhausted'
     else state.iteration += 1
 
-    const stage = file + '.' + randomUUID()
-    try {
-      writeFileSync(stage, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
-      renameSync(stage, file)
-    } finally {
-      if (lstatSync(stage, { throwIfNoEntry: false })) unlinkSync(stage)
-    }
+    writeStateAtomic(file, state)
 
     if (state.status === 'active') {
       const reminder = promise ? `\nWhen verified, put <promise>${promise}</promise> and end with the done marker.` : ''
       return `Ralph pass ${state.iteration} ${state.limit ? `of ${state.limit}` : '(unlimited)'}. Resume run ${id} from .ralph/${id}.json. Follow the Ralph skill and verify the original acceptance criteria.${reminder}\n\n${state.prompt}`
     }
   } finally {
-    rmdirSync(lock)
+    try {
+      rmdirSync(lock)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
   }
 }
