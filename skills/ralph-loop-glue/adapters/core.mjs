@@ -1,19 +1,25 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 
 const marker = /^\[ralph:([a-f0-9]{32}):([1-9]\d*):(retry|done|blocked)\]$/
 
+function readState(file) {
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return undefined
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error instanceof SyntaxError) return undefined
+    throw error
+  }
+}
+
 function findActiveRun(directory, session, continuing) {
   const matches = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (!entry.isFile() || !/^[a-f0-9]{32}\.json$/.test(entry.name)) continue
-    try {
-      const state = JSON.parse(readFileSync(join(directory, entry.name), 'utf8'))
-      if (state?.status === 'active' && state.owner === session && (continuing || state.boundAtStart === true)) matches.push(entry.name.slice(0, -5))
-    } catch (error) {
-      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
-    }
+    const state = readState(join(directory, entry.name))
+    if (state?.status === 'active' && state.owner === session && (continuing || state.boundAtStart === true)) matches.push(entry.name.slice(0, -5))
   }
   return matches.length === 1 ? matches[0] : undefined
 }
@@ -37,13 +43,24 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
   try {
     mkdirSync(lock)
   } catch (error) {
-    if (error.code === 'EEXIST') return
-    throw error
+    if (error.code !== 'EEXIST') throw error
+    const stat = lstatSync(lock, { throwIfNoEntry: false })
+    if (!stat || Date.now() - stat.mtimeMs <= 60_000) return
+    try {
+      rmdirSync(lock)
+    } catch (rmError) {
+      if (rmError.code !== 'ENOENT') return
+    }
+    try {
+      mkdirSync(lock)
+    } catch (retryError) {
+      if (retryError.code === 'EEXIST') return
+      throw retryError
+    }
   }
 
   try {
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return
-    const state = JSON.parse(readFileSync(file, 'utf8'))
+    const state = readState(file)
     if (state?.status !== 'active' || (state.owner && state.owner !== session)) return
     if (!Number.isSafeInteger(state.iteration) || state.iteration < 1) return
     if (match ? state.iteration !== Number(match[2]) : state.owner !== session || (!continuing && state.boundAtStart !== true)) return
@@ -66,6 +83,7 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
     const stage = file + '.' + randomUUID()
     try {
       writeFileSync(stage, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+      chmodSync(stage, 0o600)
       renameSync(stage, file)
     } finally {
       if (lstatSync(stage, { throwIfNoEntry: false })) unlinkSync(stage)
@@ -76,6 +94,10 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
       return `Ralph pass ${state.iteration} ${state.limit ? `of ${state.limit}` : '(unlimited)'}. Resume run ${id} from .ralph/${id}.json. Follow the Ralph skill and verify the original acceptance criteria.${reminder}\n\n${state.prompt}`
     }
   } finally {
-    rmdirSync(lock)
+    try {
+      rmdirSync(lock)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
   }
 }

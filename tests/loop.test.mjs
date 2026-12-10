@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -194,4 +194,57 @@ test('setup.mjs opencode parses JSONC with comments and trailing commas under bu
     assert.equal(unconfiguredResult.status, 0, unconfiguredResult.stderr)
     assert.equal(existsSync(join(unconfiguredDir, 'plugins', 'ralph-loop-glue.js')), true)
   }
+})
+
+test('nextPrompt rejects symlinked, non-regular, and malformed state files without throwing', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ralph-state-'))
+  t.after(() => rmSync(cwd, { force: true, recursive: true }))
+  mkdirSync(join(cwd, '.ralph'))
+
+  // Symlinked state file
+  const target = join(cwd, 'outside.json')
+  writeFileSync(target, JSON.stringify({ prompt: 'Fix.', iteration: 1, limit: 2, status: 'active', owner: 'claude:one', boundAtStart: true }))
+  const symlinkFile = join(cwd, '.ralph', id + '.json')
+  symlinkSync(target, symlinkFile)
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
+  assert.equal(JSON.parse(readFileSync(target, 'utf8')).iteration, 1)
+
+  // Non-regular file (directory)
+  rmSync(symlinkFile)
+  mkdirSync(symlinkFile)
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
+
+  // Malformed / empty JSON
+  rmSync(symlinkFile, { recursive: true })
+  writeFileSync(symlinkFile, '{not-valid-json')
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
+  assert.equal(readFileSync(symlinkFile, 'utf8'), '{not-valid-json')
+})
+
+test('nextPrompt enforces 0o600 permissions on written state files', (t) => {
+  const { cwd } = fixture(t)
+  const file = join(cwd, '.ralph', id + '.json')
+  assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /pass 2 of 2/)
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+})
+
+test('nextPrompt recovers stale locks older than 60s and leaves active locks alone', (t) => {
+  const { cwd, state } = fixture(t)
+  const lock = join(cwd, '.ralph', id + '.json.lock')
+  mkdirSync(lock)
+
+  // Fresh lock blocks without error or mutation
+  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
+  assert.equal(existsSync(lock), true)
+  assert.equal(state().iteration, 1)
+
+  // Stale lock (> 60s old) is removed and retried
+  const stale = new Date(Date.now() - 65_000)
+  utimesSync(lock, stale, stale)
+  assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /pass 2 of 2/)
+  assert.equal(existsSync(lock), false)
+  assert.equal(state().iteration, 2)
 })
