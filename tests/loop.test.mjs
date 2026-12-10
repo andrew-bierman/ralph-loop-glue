@@ -196,8 +196,6 @@ test('setup.mjs opencode parses JSONC with comments and trailing commas under bu
   }
 })
 
-<<<<<<< HEAD
-<<<<<<< HEAD
 test('nextPrompt rejects symlinked, non-regular, and malformed state files without throwing', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'ralph-state-'))
   t.after(() => rmSync(cwd, { force: true, recursive: true }))
@@ -218,12 +216,28 @@ test('nextPrompt rejects symlinked, non-regular, and malformed state files witho
   assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
   assert.equal(nextPrompt({ cwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
 
-  // Malformed / empty JSON
+  // Malformed / partial / empty JSON
   rmSync(symlinkFile, { recursive: true })
-  writeFileSync(symlinkFile, '{not-valid-json')
-  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
-  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
-  assert.equal(readFileSync(symlinkFile, 'utf8'), '{not-valid-json')
+  for (const badJson of ['{not-valid-json', '{"prompt":"Fix"', '']) {
+    writeFileSync(symlinkFile, badJson)
+    assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
+    assert.equal(nextPrompt({ cwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
+    assert.equal(readFileSync(symlinkFile, 'utf8'), badJson)
+  }
+
+  // Symlinked .ralph directory is rejected/ignored
+  const symlinkedCwd = mkdtempSync(join(tmpdir(), 'ralph-dir-link-'))
+  t.after(() => rmSync(symlinkedCwd, { force: true, recursive: true }))
+  const realRalphDir = join(symlinkedCwd, 'real-ralph')
+  mkdirSync(realRalphDir)
+  const realStateFile = join(realRalphDir, id + '.json')
+  writeFileSync(realStateFile, JSON.stringify({ prompt: 'Fix.', iteration: 1, limit: 2, status: 'active', owner: 'claude:one', boundAtStart: true }))
+  symlinkSync(realRalphDir, join(symlinkedCwd, '.ralph'))
+  assert.equal(nextPrompt({ cwd: symlinkedCwd, session: 'claude:one', message: mark(1) }), undefined)
+  assert.equal(nextPrompt({ cwd: symlinkedCwd, session: 'claude:one', message: 'No marker', continuing: true }), undefined)
+  assert.deepEqual(listActiveRuns(symlinkedCwd), [])
+  assert.deepEqual(cancelRun(symlinkedCwd, id), { cancelled: false, reason: 'not_found' })
+  assert.equal(JSON.parse(readFileSync(realStateFile, 'utf8')).iteration, 1)
 })
 
 test('nextPrompt enforces 0o600 permissions on written state files', (t) => {
@@ -264,6 +278,13 @@ test('stop.mjs ignores invalid session_id and coerces missing or non-string mess
     assert.equal(res.status, 0)
     assert.equal(res.stdout, '')
     assert.equal(state().iteration, 1)
+  }
+
+  // Missing, non-string, or relative cwd is ignored without crashing
+  for (const badCwd of [undefined, null, 42, 'relative/path']) {
+    const res = runStop('claude', { cwd: badCwd, session_id: 'one', hook_event_name: 'Stop', last_assistant_message: mark(1) })
+    assert.equal(res.status, 0)
+    assert.equal(res.stdout, '')
   }
 
   for (const harness of ['claude', 'gemini']) {
@@ -458,4 +479,41 @@ test('cross-session resume rebinding validates owner, rejects old owner, and pre
   assert.match(nextPrompt({ cwd, session: 'pi:resumed', message: mark(4) }), /pass 5 of 5[\s\S]+Original prompt$/)
   assert.equal(state().owner, 'pi:resumed')
   assert.equal(state().iteration, 5)
+})
+
+test('terminal states (blocked, cancelled, done, exhausted) never replay or mutate on Stop/AfterAgent', (t) => {
+  const stopScript = fileURLToPath(new URL('../skills/ralph-loop-glue/adapters/stop.mjs', import.meta.url))
+  for (const status of ['blocked', 'cancelled', 'done', 'exhausted']) {
+    for (const harness of ['claude', 'gemini']) {
+      const gemini = harness === 'gemini'
+      const initial = { owner: `${harness}:one`, boundAtStart: true, status, iteration: 2, limit: 5 }
+      const { cwd, state } = fixture(t, initial)
+
+      assert.equal(nextPrompt({ cwd, session: `${harness}:one`, message: mark(2, 'retry'), continuing: true }), undefined)
+      assert.equal(nextPrompt({ cwd, session: `${harness}:one`, message: 'Still going', continuing: true }), undefined)
+
+      for (const payload of [
+        {
+          cwd,
+          session_id: 'one',
+          hook_event_name: gemini ? 'AfterAgent' : 'Stop',
+          stop_hook_active: true,
+          ...(gemini ? { prompt_response: mark(2, 'retry') } : { last_assistant_message: mark(2, 'retry') }),
+        },
+        {
+          cwd,
+          session_id: 'one',
+          hook_event_name: gemini ? 'AfterAgent' : 'Stop',
+          stop_hook_active: true,
+          ...(gemini ? { prompt_response: 'No marker' } : { last_assistant_message: 'No marker' }),
+        },
+      ]) {
+        const res = spawnSync(process.execPath, [stopScript, harness], { input: JSON.stringify(payload), encoding: 'utf8' })
+        assert.equal(res.status, 0)
+        assert.equal(res.stdout, '')
+      }
+
+      assert.deepEqual(state(), { prompt: 'Fix the test.', ...initial })
+    }
+  }
 })
