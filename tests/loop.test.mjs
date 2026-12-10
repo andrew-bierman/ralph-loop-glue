@@ -196,6 +196,7 @@ test('setup.mjs opencode parses JSONC with comments and trailing commas under bu
   }
 })
 
+<<<<<<< HEAD
 test('nextPrompt rejects symlinked, non-regular, and malformed state files without throwing', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'ralph-state-'))
   t.after(() => rmSync(cwd, { force: true, recursive: true }))
@@ -247,4 +248,114 @@ test('nextPrompt recovers stale locks older than 60s and leaves active locks alo
   assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /pass 2 of 2/)
   assert.equal(existsSync(lock), false)
   assert.equal(state().iteration, 2)
+})
+
+test('stop.mjs ignores invalid session_id and coerces missing or non-string messages', (t) => {
+  const stopScript = fileURLToPath(new URL('../skills/ralph-loop-glue/adapters/stop.mjs', import.meta.url))
+  const runStop = (harness, payload) => spawnSync(process.execPath, [stopScript, harness], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+  })
+
+  for (const session_id of [undefined, '', null, 123, { id: 'one' }]) {
+    const { cwd, state } = fixture(t, { owner: 'claude:123', boundAtStart: true })
+    const res = runStop('claude', { cwd, session_id, hook_event_name: 'Stop', last_assistant_message: mark(1) })
+    assert.equal(res.status, 0)
+    assert.equal(res.stdout, '')
+    assert.equal(state().iteration, 1)
+  }
+
+  for (const harness of ['claude', 'gemini']) {
+    const { cwd, state } = fixture(t, { owner: harness + ':one', boundAtStart: true })
+    const gemini = harness === 'gemini'
+    const res = runStop(harness, {
+      cwd,
+      session_id: 'one',
+      hook_event_name: gemini ? 'AfterAgent' : 'Stop',
+      stop_hook_active: true,
+      ...(gemini ? { prompt_response: 42 } : { last_assistant_message: null }),
+    })
+    assert.equal(res.status, 0)
+    assert.match(JSON.parse(res.stdout).reason, /pass 2/)
+    assert.equal(state().iteration, 2)
+  }
+})
+
+test('pi.mjs guards sessionId, non-array content, string content, and catches I/O errors', (t) => {
+  const handlers = new Map()
+  const sent = []
+  piAdapter({ on(event, cb) { handlers.set(event, cb) }, sendUserMessage(msg) { sent.push(msg) } })
+
+  // Missing/non-string sessionId
+  assert.equal(handlers.get('before_agent_start')({ prompt: 'ralph-loop-glue' }, { sessionManager: { getSessionId: () => '' } }), undefined)
+  assert.equal(handlers.get('before_agent_start')({ prompt: 'ralph-loop-glue' }, {}), undefined)
+  handlers.get('agent_settled')({ messages: [{ role: 'assistant', content: mark(1) }] }, { sessionManager: { getSessionId: () => 123 } })
+  assert.equal(sent.length, 0)
+
+  // Non-array content does not crash
+  const { cwd } = fixture(t)
+  handlers.get('agent_settled')({ messages: [{ role: 'assistant', content: { text: mark(1) } }] }, {
+    cwd,
+    sessionManager: { getSessionId: () => 'one' },
+  })
+  assert.equal(sent.length, 0)
+
+  // String content works
+  handlers.get('agent_settled')({ messages: [{ role: 'assistant', content: mark(1) }] }, {
+    cwd,
+    sessionManager: { getSessionId: () => 'one' },
+  })
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /pass 2/)
+
+  // Error inside agent_settled is caught and logged
+  const errors = []
+  const origError = console.error
+  console.error = (...args) => errors.push(args.join(' '))
+  t.after(() => { console.error = origError })
+  handlers.get('agent_settled')({}, {
+    cwd,
+    sessionManager: {
+      getSessionId: () => 'one',
+      getBranch() { throw new Error('disk read failed') },
+    },
+  })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /Ralph continuation skipped: disk read failed/)
+})
+
+test('opencode adapter guards sessionID and non-array content', async (t) => {
+  const { cwd, state } = fixture(t)
+  let deliver
+  const queued = new Promise(resolve => { deliver = resolve })
+  const stop = await opencodeAdapter.setup({
+    location: { directory: cwd },
+    event: {
+      async *subscribe() {
+        yield { data: {} }
+        yield { data: { sessionID: '' } }
+        yield { data: { sessionID: 42 } }
+        yield { data: { sessionID: 'bad-content' } }
+        yield { data: { sessionID: 'str-content' } }
+      },
+    },
+    session: {
+      async hook(_name, callback) {
+        callback({ sessionID: '', prompt: { text: 'ralph-loop-glue' } })
+        return { async dispose() {} }
+      },
+      async context({ sessionID }) {
+        if (sessionID === 'bad-content') {
+          return [{ type: 'assistant', finish: 'stop', content: null }]
+        }
+        return [{ type: 'assistant', finish: 'stop', content: mark(1) }]
+      },
+      async prompt(input) { deliver(input) },
+    },
+  })
+  t.after(stop)
+  const input = await queued
+  assert.equal(input.sessionID, 'str-content')
+  assert.match(input.text, /pass 2/)
+  assert.equal(state().owner, 'opencode:str-content')
 })
