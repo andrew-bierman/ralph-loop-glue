@@ -26,6 +26,30 @@ function writeStateAtomic(file, state) {
   }
 }
 
+// Take the per-run lock directory, recovering one left behind by a crashed holder (older than 60s).
+function acquireLock(lock) {
+  try {
+    mkdirSync(lock)
+    return true
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+  }
+  const stat = lstatSync(lock, { throwIfNoEntry: false })
+  if (!stat || Date.now() - stat.mtimeMs <= 60_000) return false
+  try {
+    rmdirSync(lock)
+  } catch (error) {
+    if (error.code !== 'ENOENT') return false
+  }
+  try {
+    mkdirSync(lock)
+    return true
+  } catch (error) {
+    if (error.code === 'EEXIST') return false
+    throw error
+  }
+}
+
 function findActiveRun(directory, session, continuing) {
   const matches = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -66,12 +90,7 @@ export function cancelRun(cwd, runId) {
 
   const file = join(directory, targetId + '.json')
   const lock = file + '.lock'
-  try {
-    mkdirSync(lock)
-  } catch (error) {
-    if (error.code === 'EEXIST') return { cancelled: false, reason: 'locked' }
-    throw error
-  }
+  if (!acquireLock(lock)) return { cancelled: false, reason: 'locked' }
 
   try {
     const state = readState(file)
@@ -104,24 +123,7 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
   if (!id) return
   const file = join(directory, id + '.json')
   const lock = file + '.lock'
-  try {
-    mkdirSync(lock)
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error
-    const stat = lstatSync(lock, { throwIfNoEntry: false })
-    if (!stat || Date.now() - stat.mtimeMs <= 60_000) return
-    try {
-      rmdirSync(lock)
-    } catch (rmError) {
-      if (rmError.code !== 'ENOENT') return
-    }
-    try {
-      mkdirSync(lock)
-    } catch (retryError) {
-      if (retryError.code === 'EEXIST') return
-      throw retryError
-    }
-  }
+  if (!acquireLock(lock)) return
 
   try {
     const state = readState(file)

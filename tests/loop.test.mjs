@@ -517,3 +517,19 @@ test('terminal states (blocked, cancelled, done, exhausted) never replay or muta
     }
   }
 })
+
+test('cancelRun reports locked for a fresh lock but recovers a stale lock left by a crashed holder', (t) => {
+  const { cwd, state } = fixture(t)
+  const lock = join(cwd, '.ralph', id + '.json.lock')
+  mkdirSync(lock)
+
+  assert.deepEqual(cancelRun(cwd, id), { cancelled: false, reason: 'locked' })
+  assert.equal(state().status, 'active')
+  assert.equal(existsSync(lock), true)
+
+  const stale = new Date(Date.now() - 65_000)
+  utimesSync(lock, stale, stale)
+  assert.deepEqual(cancelRun(cwd, id), { cancelled: true, id })
+  assert.equal(state().status, 'cancelled')
+  assert.equal(existsSync(lock), false)
+})
