@@ -50,13 +50,16 @@ function installFile(path, content) {
   write(path, content, before)
 }
 
+// Quote for the shell that runs the hook: POSIX single quotes keep `$`, backticks and `\` literal; Windows keeps JSON-style double quotes.
+const shellQuote = value => process.platform === 'win32' ? JSON.stringify(value) : "'" + value.replaceAll("'", "'\\''") + "'"
+
 function addHooks(harness, filename, ...events) {
   const path = join(paths[harness], filename)
   const before = read(path)
   const config = before === undefined ? {} : JSON.parse(before)
   const hooks = config.hooks ??= {}
   const script = join(adapters, 'stop.mjs')
-  const command = [process.execPath, script].map(path => JSON.stringify(path)).join(' ') + ' ' + harness
+  const command = [process.execPath, script].map(shellQuote).join(' ') + ' ' + harness
   let changed = false
   for (const event of events) {
     const groups = hooks[event] ??= []
