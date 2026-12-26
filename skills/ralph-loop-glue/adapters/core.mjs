@@ -6,6 +6,8 @@ const marker = /^\[ralph:([a-f0-9]{32}):([1-9]\d*):(retry|done|blocked)\]$/
 const runFilePattern = /^[a-f0-9]{32}\.json$/
 const runIdPattern = /^[a-f0-9]{32}$/
 
+const normalizePromise = text => text.trim().replace(/\s+/g, ' ')
+
 function readState(file) {
   if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return
   try {
@@ -135,10 +137,13 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
     if (state.limit !== 0 && state.limit < state.iteration) return
     if (typeof state.prompt !== 'string' || !state.prompt.trim()) return
 
-    const promise = state.completionPromise
-    if (promise !== undefined && (typeof promise !== 'string' || !promise.trim() || /[<>\r\n]/.test(promise))) return
+    const storedPromise = state.completionPromise
+    if (storedPromise !== undefined && (typeof storedPromise !== 'string' || !storedPromise.trim() || /[<>\r\n]/.test(storedPromise))) return
+    // Compare in the same whitespace-normalized form as the claim, so tabs, runs of spaces or edge spaces can still match.
+    const promise = storedPromise === undefined ? undefined : normalizePromise(storedPromise)
     // The claim is the last promise tag (it sits right before the marker); earlier ones may be quoted prose.
-    const reportedPromise = [...message.matchAll(/<promise>([\s\S]*?)<\/promise>/g)].at(-1)?.[1].trim().replace(/\s+/g, ' ')
+    const lastClaim = [...message.matchAll(/<promise>([\s\S]*?)<\/promise>/g)].at(-1)?.[1]
+    const reportedPromise = lastClaim === undefined ? undefined : normalizePromise(lastClaim)
     const result = match?.[3]
     // An explicit retry/blocked marker overrides a promise tag; only `done` (or no marker) may complete.
     const completionAccepted = promise && reportedPromise === promise && (result === undefined || result === 'done')

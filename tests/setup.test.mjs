@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -296,4 +296,17 @@ test('opencode only treats an array of plugins as registration', (t) => {
     assert.equal(res.status, 0, res.stderr)
     assert.equal(existsSync(join(dirs.opencode, 'plugins', 'ralph-loop-glue.js')), true)
   }
+})
+
+test('hook command survives install paths containing shell metacharacters', (t) => {
+  const { root, dirs, run: _run } = fixture(t)
+  const copy = join(root, 'a b $HOME `echo x` it\'s')
+  cpSync(adaptersDir, copy, { recursive: true })
+  const env = { ...process.env, HOME: join(root, 'home'), CLAUDE_CONFIG_DIR: dirs.claude }
+  const res = spawnSync(process.execPath, [join(copy, 'setup.mjs'), 'claude'], { env, encoding: 'utf8' })
+  assert.equal(res.status, 0, res.stderr)
+  const { command } = JSON.parse(readFileSync(join(dirs.claude, 'settings.json'), 'utf8')).hooks.Stop[0].hooks[0]
+  const hook = spawnSync('/bin/sh', ['-c', command], { input: '{}', encoding: 'utf8' })
+  assert.equal(hook.stderr, '')
+  assert.equal(hook.status, 0)
 })

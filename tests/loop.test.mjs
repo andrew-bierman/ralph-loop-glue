@@ -550,3 +550,12 @@ test('completion promise needs the final promise tag and a done (or absent) mark
   // Marker-less recovery still accepts a promise.
   assert.equal(run('<promise>FIXED</promise>').status, 'done')
 })
+
+test('a completion promise with internal or edge whitespace can still be satisfied', (t) => {
+  for (const promise of ['ALL  GREEN', 'ALL\tGREEN', ' ALL GREEN ']) {
+    const { cwd, state } = fixture(t, { completionPromise: promise })
+    const reply = nextPrompt({ cwd, session: 'codex:one', message: `<promise>ALL GREEN</promise>\n${mark(1, 'done')}` })
+    assert.equal(reply, undefined, JSON.stringify(promise))
+    assert.equal(state().status, 'done', JSON.stringify(promise))
+  }
+})
