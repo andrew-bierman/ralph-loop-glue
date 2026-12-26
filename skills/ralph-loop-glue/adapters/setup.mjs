@@ -147,7 +147,8 @@ function configure(harness) {
       installFile(join(root, 'commands', 'ralph-loop-glue.md'), readFileSync(join(adapters, 'opencode-command.md'), 'utf8'))
       const configured = ['opencode.json', 'opencode.jsonc'].some(name => {
         const config = read(join(root, name))
-        return config && parseJsonc(config)?.plugins?.includes(plugin)
+        const plugins = config && parseJsonc(config)?.plugins
+        return Array.isArray(plugins) && plugins.includes(plugin)
       })
       if (!configured) {
         installFile(join(root, 'plugins', 'ralph-loop-glue.js'), 'export { default } from ' + JSON.stringify(pathToFileURL(join(plugin, 'index.js')).href) + '\n')

@@ -533,3 +533,20 @@ test('cancelRun reports locked for a fresh lock but recovers a stale lock left b
   assert.equal(state().status, 'cancelled')
   assert.equal(existsSync(lock), false)
 })
+
+test('completion promise needs the final promise tag and a done (or absent) marker', (t) => {
+  const quoted = 'I will emit <promise>FIXED</promise> only once it is true.'
+  const run = (message) => {
+    const { cwd, state } = fixture(t, { completionPromise: 'FIXED', limit: 5, owner: 'claude:one', boundAtStart: true })
+    const prompt = nextPrompt({ cwd, session: 'claude:one', message })
+    return { prompt, status: state().status }
+  }
+  // A promise quoted in prose with an explicit retry marker must not end the loop.
+  assert.equal(run(`${quoted}\n${mark(1)}`).status, 'active')
+  // An explicit blocked marker wins over a promise tag.
+  assert.equal(run(`<promise>FIXED</promise>\n${mark(1, 'blocked')}`).status, 'blocked')
+  // An earlier quoted tag with a different phrase must not hide the real, final promise.
+  assert.equal(run(`Reminder: <promise>OTHER</promise>.\n<promise>FIXED</promise>\n${mark(1, 'done')}`).status, 'done')
+  // Marker-less recovery still accepts a promise.
+  assert.equal(run('<promise>FIXED</promise>').status, 'done')
+})

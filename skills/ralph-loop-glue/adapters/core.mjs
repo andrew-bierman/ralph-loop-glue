@@ -137,9 +137,11 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
 
     const promise = state.completionPromise
     if (promise !== undefined && (typeof promise !== 'string' || !promise.trim() || /[<>\r\n]/.test(promise))) return
-    const reportedPromise = /<promise>([\s\S]*?)<\/promise>/.exec(message)?.[1].trim().replace(/\s+/g, ' ')
-    const completionAccepted = promise && reportedPromise === promise
+    // The claim is the last promise tag (it sits right before the marker); earlier ones may be quoted prose.
+    const reportedPromise = [...message.matchAll(/<promise>([\s\S]*?)<\/promise>/g)].at(-1)?.[1].trim().replace(/\s+/g, ' ')
     const result = match?.[3]
+    // An explicit retry/blocked marker overrides a promise tag; only `done` (or no marker) may complete.
+    const completionAccepted = promise && reportedPromise === promise && (result === undefined || result === 'done')
 
     state.owner = session
     if (completionAccepted) state.status = 'done'
