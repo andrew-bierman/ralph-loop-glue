@@ -286,3 +286,14 @@ test('opencode skips plugin file when opencode.json or opencode.jsonc already re
     )
   }
 })
+
+test('opencode only treats an array of plugins as registration', (t) => {
+  for (const plugins of [{ nested: opencodePluginDir }, opencodePluginDir]) {
+    const { dirs, run } = fixture(t)
+    mkdirSync(dirs.opencode, { recursive: true })
+    writeFileSync(join(dirs.opencode, 'opencode.json'), JSON.stringify({ plugins }))
+    const res = run('opencode')
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(existsSync(join(dirs.opencode, 'plugins', 'ralph-loop-glue.js')), true)
+  }
+})
