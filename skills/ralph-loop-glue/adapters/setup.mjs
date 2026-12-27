@@ -59,12 +59,14 @@ function addHooks(harness, filename, ...events) {
   const config = before === undefined ? {} : JSON.parse(before)
   const hooks = config.hooks ??= {}
   const script = join(adapters, 'stop.mjs')
+  const quotedScript = shellQuote(script)
   const command = [process.execPath, script].map(shellQuote).join(' ') + ' ' + harness
   let changed = false
   for (const event of events) {
     const groups = hooks[event] ??= []
     const present = groups.some(group => group.hooks?.some(hook =>
-      typeof hook.command === 'string' && hook.command.includes(script) && hook.command.trimEnd().endsWith(' ' + harness),
+      typeof hook.command === 'string' &&
+      (hook.command === command || ((hook.command.includes(quotedScript) || hook.command.includes(script)) && hook.command.trimEnd().endsWith(' ' + harness))),
     ))
     if (present) continue
     groups.push({ hooks: [{ type: 'command', command }] })

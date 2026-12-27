@@ -247,20 +247,44 @@ test('nextPrompt enforces 0o600 permissions on written state files', (t) => {
   assert.equal(statSync(file).mode & 0o777, 0o600)
 })
 
-test('nextPrompt recovers stale locks older than 60s and leaves active locks alone', (t) => {
+test('nextPrompt recovers stale locks older than 60s and returns a retry prompt when locked', (t) => {
   const { cwd, state } = fixture(t)
   const lock = join(cwd, '.ralph', id + '.json.lock')
   mkdirSync(lock)
 
-  // Fresh lock blocks without error or mutation
-  assert.equal(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), undefined)
+  // Fresh lock blocks mutation and returns a non-empty retry prompt instead of silently stopping
+  assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /locked/i)
   assert.equal(existsSync(lock), true)
   assert.equal(state().iteration, 1)
 
-  // Stale lock (> 60s old) is removed and retried
+  // An active .recover lock prevents another contender from deleting the lock
+  const recover = lock + '.recover'
   const stale = new Date(Date.now() - 65_000)
   utimesSync(lock, stale, stale)
+  mkdirSync(recover)
+  assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /locked/i)
+  assert.equal(existsSync(lock), true)
+  assert.equal(existsSync(recover), true)
+  assert.equal(state().iteration, 1)
+
+  // Stale .recover (> 60s old) and stale .lock are both recovered
+  utimesSync(recover, stale, stale)
   assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /pass 2 of 2/)
+  assert.equal(existsSync(lock), false)
+  assert.equal(existsSync(recover), false)
+  assert.equal(state().iteration, 2)
+})
+
+test('releaseLock does not remove a lock owned by a newer holder', (t) => {
+  const { cwd, state } = fixture(t, { limit: 3 })
+  const lock = join(cwd, '.ralph', id + '.json.lock')
+  mkdirSync(lock)
+  writeFileSync(join(lock, 'owner'), 'other-holder-token')
+  const stale = new Date(Date.now() - 65_000)
+  utimesSync(lock, stale, stale)
+
+  // Contender recovers stale lock, writes its own owner token, and cleans up its own lock on exit
+  assert.match(nextPrompt({ cwd, session: 'claude:one', message: mark(1) }), /pass 2 of 3/)
   assert.equal(existsSync(lock), false)
   assert.equal(state().iteration, 2)
 })

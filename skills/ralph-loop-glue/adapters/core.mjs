@@ -1,12 +1,17 @@
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 
 const marker = /^\[ralph:([a-f0-9]{32}):([1-9]\d*):(retry|done|blocked)\]$/
 const runFilePattern = /^[a-f0-9]{32}\.json$/
 const runIdPattern = /^[a-f0-9]{32}$/
+const lockStaleMs = 60_000
+const lockRetryAttempts = 5
+const lockRetryDelayMs = 50
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4))
 
 const normalizePromise = text => text.trim().replace(/\s+/g, ' ')
+const sleepSync = ms => Atomics.wait(sleepBuffer, 0, 0, ms)
 
 function readState(file) {
   if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return
@@ -28,28 +33,78 @@ function writeStateAtomic(file, state) {
   }
 }
 
-// Take the per-run lock directory, recovering one left behind by a crashed holder (older than 60s).
-function acquireLock(lock) {
-  try {
+// Take the per-run lock directory with an ownership token, serializing stale-lock recovery (> 60s).
+function tryAcquireLock(lock) {
+  const token = randomUUID()
+  const claim = () => {
     mkdirSync(lock)
-    return true
+    try {
+      writeFileSync(join(lock, 'owner'), token, { mode: 0o600, flag: 'wx' })
+    } catch (error) {
+      rmSync(lock, { recursive: true, force: true })
+      throw error
+    }
+    return token
+  }
+
+  try {
+    return claim()
   } catch (error) {
     if (error.code !== 'EEXIST') throw error
   }
+
   const stat = lstatSync(lock, { throwIfNoEntry: false })
-  if (!stat || Date.now() - stat.mtimeMs <= 60_000) return false
+  if (!stat || Date.now() - stat.mtimeMs <= lockStaleMs) return undefined
+
+  const recover = lock + '.recover'
   try {
-    rmdirSync(lock)
+    mkdirSync(recover)
   } catch (error) {
-    if (error.code !== 'ENOENT') return false
+    if (error.code !== 'EEXIST') throw error
+    const recoverStat = lstatSync(recover, { throwIfNoEntry: false })
+    if (!recoverStat || Date.now() - recoverStat.mtimeMs <= lockStaleMs) return undefined
+    try {
+      rmSync(recover, { recursive: true, force: true })
+      mkdirSync(recover)
+    } catch (recoverError) {
+      if (recoverError.code === 'EEXIST') return undefined
+      throw recoverError
+    }
   }
+
   try {
-    mkdirSync(lock)
-    return true
+    const current = lstatSync(lock, { throwIfNoEntry: false })
+    if (current && Date.now() - current.mtimeMs > lockStaleMs) {
+      rmSync(lock, { recursive: true, force: true })
+    }
+    try {
+      return claim()
+    } catch (error) {
+      if (error.code === 'EEXIST') return undefined
+      throw error
+    }
+  } finally {
+    rmSync(recover, { recursive: true, force: true })
+  }
+}
+
+function acquireLock(lock, { wait = false } = {}) {
+  const attempts = wait ? lockRetryAttempts : 1
+  for (let i = 0; i < attempts; i++) {
+    const token = tryAcquireLock(lock)
+    if (token) return token
+    if (i + 1 < attempts) sleepSync(lockRetryDelayMs)
+  }
+}
+
+function releaseLock(lock, token) {
+  try {
+    if (readFileSync(join(lock, 'owner'), 'utf8') !== token) return
   } catch (error) {
-    if (error.code === 'EEXIST') return false
+    if (error.code === 'ENOENT') return
     throw error
   }
+  rmSync(lock, { recursive: true, force: true })
 }
 
 function findActiveRun(directory, session, continuing) {
@@ -92,7 +147,8 @@ export function cancelRun(cwd, runId) {
 
   const file = join(directory, targetId + '.json')
   const lock = file + '.lock'
-  if (!acquireLock(lock)) return { cancelled: false, reason: 'locked' }
+  const token = acquireLock(lock, { wait: true })
+  if (!token) return { cancelled: false, reason: 'locked' }
 
   try {
     const state = readState(file)
@@ -101,11 +157,7 @@ export function cancelRun(cwd, runId) {
     writeStateAtomic(file, state)
     return { cancelled: true, id: targetId }
   } finally {
-    try {
-      rmdirSync(lock)
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
+    releaseLock(lock, token)
   }
 }
 
@@ -125,7 +177,8 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
   if (!id) return
   const file = join(directory, id + '.json')
   const lock = file + '.lock'
-  if (!acquireLock(lock)) return
+  const token = acquireLock(lock, { wait: true })
+  if (!token) return `Ralph state is currently locked for run ${id}; pause briefly and retry.`
 
   try {
     const state = readState(file)
@@ -161,10 +214,6 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
       return `Ralph pass ${state.iteration} ${state.limit ? `of ${state.limit}` : '(unlimited)'}. Resume run ${id} from .ralph/${id}.json. Follow the Ralph skill and verify the original acceptance criteria.${reminder}\n\n${state.prompt}`
     }
   } finally {
-    try {
-      rmdirSync(lock)
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
+    releaseLock(lock, token)
   }
 }
