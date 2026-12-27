@@ -310,3 +310,21 @@ test('hook command survives install paths containing shell metacharacters', (t) 
   assert.equal(hook.stderr, '')
   assert.equal(hook.status, 0)
 })
+
+test('setup.mjs is idempotent when the adapter path requires shell quoting', (t) => {
+  const { root, dirs } = fixture(t)
+  const copy = join(root, "o'brien adapters")
+  cpSync(adaptersDir, copy, { recursive: true })
+  const env = { ...process.env, HOME: join(root, 'home'), CLAUDE_CONFIG_DIR: dirs.claude }
+  const first = spawnSync(process.execPath, [join(copy, 'setup.mjs'), 'claude'], { env, encoding: 'utf8' })
+  assert.equal(first.status, 0, first.stderr)
+  assert.match(first.stdout, /^configure /m)
+
+  const second = spawnSync(process.execPath, [join(copy, 'setup.mjs'), 'claude'], { env, encoding: 'utf8' })
+  assert.equal(second.status, 0, second.stderr)
+  assert.match(second.stdout, /^current /m)
+
+  const settings = JSON.parse(readFileSync(join(dirs.claude, 'settings.json'), 'utf8'))
+  assert.equal(settings.hooks.UserPromptSubmit.length, 1)
+  assert.equal(settings.hooks.Stop.length, 1)
+})
