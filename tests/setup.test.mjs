@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -327,4 +327,116 @@ test('setup.mjs is idempotent when the adapter path requires shell quoting', (t)
   const settings = JSON.parse(readFileSync(join(dirs.claude, 'settings.json'), 'utf8'))
   assert.equal(settings.hooks.UserPromptSubmit.length, 1)
   assert.equal(settings.hooks.Stop.length, 1)
+})
+
+test('addHooks hardens malformed configs: BOM, null, non-object hooks, non-array events, null groups', (t) => {
+  const cases = [
+    '\uFEFF{"keep":1}',
+    'null',
+    '"just a string"',
+    '[1,2]',
+    JSON.stringify({ hooks: null }),
+    JSON.stringify({ hooks: 'nope' }),
+    JSON.stringify({ hooks: { UserPromptSubmit: 'nope', Stop: [null, { hooks: [null] }] } }),
+    JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'echo keep' }] }] } }),
+  ]
+  for (const raw of cases) {
+    const { dirs, run } = fixture(t)
+    mkdirSync(dirs.claude, { recursive: true })
+    writeFileSync(join(dirs.claude, 'settings.json'), raw)
+    const res = run('claude')
+    assert.equal(res.status, 0, res.stderr + ' for ' + raw)
+    const parsed = JSON.parse(readFileSync(join(dirs.claude, 'settings.json'), 'utf8'))
+    assert.equal(parsed.hooks.UserPromptSubmit.filter(g => g?.hooks?.some(h => typeof h?.command === 'string' && h.command.includes(stopScript))).length, 1)
+    assert.equal(parsed.hooks.Stop.filter(g => g?.hooks?.some(h => typeof h?.command === 'string' && h.command.includes(stopScript))).length, 1)
+  }
+})
+
+test('write preserves existing file mode under restrictive umask', (t) => {
+  const { dirs, run } = fixture(t)
+  mkdirSync(dirs.claude, { recursive: true })
+  const target = join(dirs.claude, 'settings.json')
+  writeFileSync(target, JSON.stringify({ keep: 1 }))
+  chmodSync(target, 0o644)
+  const previous = process.umask(0o077)
+  try {
+    const res = run('claude')
+    assert.equal(res.status, 0, res.stderr)
+  } finally { process.umask(previous) }
+  assert.equal(statSync(target).mode & 0o777, 0o644)
+})
+
+test('auto-detection skips non-directory paths', (t) => {
+  const { dirs, run } = fixture(t)
+  writeFileSync(dirs.claude, 'not a directory')
+  mkdirSync(dirs.codex, { recursive: true })
+  const res = run()
+  assert.equal(res.status, 0, res.stderr)
+  assert.equal(readFileSync(dirs.claude, 'utf8'), 'not a directory')
+  assert.equal(existsSync(join(dirs.codex, 'hooks.json')), true)
+})
+
+test('gemini honors GEMINI_CONFIG_DIR and GEMINI_CLI_HOME', (t) => {
+  for (const [key, value] of [['GEMINI_CONFIG_DIR', 'gemini-config-dir'], ['GEMINI_CLI_HOME', 'gemini-cli-home']]) {
+    const { root, run } = fixture(t)
+    const target = join(root, value)
+    const env = { ...process.env, HOME: join(root, 'home'), [key]: target }
+    const res = spawnSync(process.execPath, [setupScript, 'gemini'], { env, encoding: 'utf8' })
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(existsSync(join(target, 'commands', 'ralph-loop-glue.toml')), true)
+    assert.equal(existsSync(join(root, 'home', '.gemini')), false)
+  }
+})
+
+test('opencode registration accepts file:// URLs and /index.js variants', (t) => {
+  const variants = [
+    pathToFileURL(opencodePluginDir).href,
+    pathToFileURL(join(opencodePluginDir, 'index.js')).href,
+    join(opencodePluginDir, 'index.js'),
+    opencodePluginDir + '/',
+  ]
+  for (const entry of variants) {
+    const { dirs, run } = fixture(t)
+    mkdirSync(dirs.opencode, { recursive: true })
+    writeFileSync(join(dirs.opencode, 'opencode.json'), JSON.stringify({ plugins: [entry] }))
+    const res = run('opencode')
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(existsSync(join(dirs.opencode, 'plugins', 'ralph-loop-glue.js')), false, entry)
+  }
+})
+
+test('--status reports configured/not configured without writing', (t) => {
+  const { dirs, run } = fixture(t)
+  const before = run('--status', 'claude')
+  assert.equal(before.status, 1)
+  assert.match(before.stdout, /claude: not configured/)
+  assert.equal(existsSync(dirs.claude), false)
+  assert.equal(run('claude').status, 0)
+  const after = run('--status', 'claude')
+  assert.equal(after.status, 0, after.stderr)
+  assert.match(after.stdout, /claude: configured/)
+  assert.equal(run('--status', 'unknown-harness').status, 1)
+})
+
+test('--uninstall removes hooks and files, --dry-run previews, and --force overwrites conflicts', (t) => {
+  const { dirs, run } = fixture(t)
+  assert.equal(run('claude', 'pi', 'opencode').status, 0)
+  const dry = run('--uninstall', '--dry-run', 'claude', 'pi', 'opencode')
+  assert.equal(dry.status, 0, dry.stderr)
+  assert.match(dry.stdout, /would uninstall .*settings\.json/)
+  assert.equal(existsSync(join(dirs.claude, 'settings.json')), true)
+  assert.equal(existsSync(join(dirs.pi, 'extensions', 'ralph-loop-glue.ts')), true)
+  const real = run('--uninstall', 'claude', 'pi', 'opencode')
+  assert.equal(real.status, 0, real.stderr)
+  assert.equal(existsSync(join(dirs.pi, 'extensions', 'ralph-loop-glue.ts')), false)
+  assert.equal(existsSync(join(dirs.opencode, 'commands', 'ralph-loop-glue.md')), false)
+  assert.equal(existsSync(join(dirs.opencode, 'plugins', 'ralph-loop-glue.js')), false)
+  const settings = JSON.parse(readFileSync(join(dirs.claude, 'settings.json'), 'utf8'))
+  assert.equal(settings.hooks, undefined)
+  // --force overwrites a conflicting pi extension
+  mkdirSync(join(dirs.pi, 'extensions'), { recursive: true })
+  writeFileSync(join(dirs.pi, 'extensions', 'ralph-loop-glue.ts'), '// custom\n')
+  assert.equal(run('pi').status, 1)
+  assert.equal(run('--force', 'pi').status, 0)
+  assert.doesNotMatch(readFileSync(join(dirs.pi, 'extensions', 'ralph-loop-glue.ts'), 'utf8'), /custom/)
 })

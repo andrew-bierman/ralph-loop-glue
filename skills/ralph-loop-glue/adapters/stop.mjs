@@ -3,7 +3,9 @@ import { nextPrompt, sessionContext } from './core.mjs'
 
 try {
   const harness = process.argv[2]
-  const input = JSON.parse(readFileSync(0, 'utf8'))
+  const raw = readFileSync(0, 'utf8')
+  if (raw.trim()) {
+  const input = JSON.parse(raw)
   const gemini = harness === 'gemini'
   const event = gemini ? 'AfterAgent' : 'Stop'
   const promptEvent = gemini ? 'BeforeAgent' : 'UserPromptSubmit'
@@ -23,6 +25,7 @@ try {
       if (reason) console.log(JSON.stringify({ decision: gemini ? 'deny' : 'block', reason }))
     }
   }
+  }
 } catch (error) {
-  console.error('Ralph continuation skipped:', error.message)
+  console.error('Ralph continuation skipped:', error?.message ?? String(error))
 }

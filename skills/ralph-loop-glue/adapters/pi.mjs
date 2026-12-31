@@ -1,6 +1,9 @@
 import { nextPrompt, sessionContext } from './core.mjs'
 
 export default function ralph(pi) {
+  // Sessions we have already replayed a pass for: their next settle is a
+  // continuation, so a missing pass marker can still recover the run.
+  const continuing = new Set()
   pi.on('before_agent_start', (event, ctx) => {
     const sessionId = ctx?.sessionManager?.getSessionId?.()
     if (typeof sessionId !== 'string' || sessionId.length === 0) return
@@ -12,15 +15,18 @@ export default function ralph(pi) {
     const sessionId = ctx?.sessionManager?.getSessionId?.()
     if (typeof sessionId !== 'string' || sessionId.length === 0) return
     try {
-      const last = event.messages?.at(-1) ?? ctx.sessionManager?.getBranch?.().at(-1)?.message
+      const last = event.messages?.at(-1) ?? ctx.sessionManager?.getBranch?.()?.at(-1)?.message
       if (last?.role !== 'assistant' || ['aborted', 'error'].includes(last.stopReason)) return
       const message = typeof last.content === 'string'
         ? last.content
         : Array.isArray(last.content)
           ? last.content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
           : ''
-      const prompt = nextPrompt({ cwd: ctx.cwd, session: 'pi:' + sessionId, message })
-      if (prompt) pi.sendUserMessage(prompt)
+      const prompt = nextPrompt({ cwd: ctx.cwd, session: 'pi:' + sessionId, message, continuing: continuing.has(sessionId) })
+      if (prompt) {
+        pi.sendUserMessage(prompt)
+        continuing.add(sessionId)
+      }
     } catch (error) {
       console.error('Ralph continuation skipped:', error?.message ?? String(error))
     }
