@@ -11,10 +11,12 @@ modes below. State and locking details live in
   plugin, extension, or command file. Harnesses load these at startup.
 - **Approve the hook / skill activation** when prompted (Codex, Gemini CLI).
   An unapproved hook silently does nothing.
-- **Confirm `bun` is resolvable.** `setup.mjs` writes the absolute `bun`
-  binary path (`process.execPath`) into hook commands, so a harness that
-  cannot find `bun` on its `PATH` still works. When wiring hooks by hand,
-  use an absolute `bun` path or `node` instead of a bare `bun`.
+- **Confirm the runtime is resolvable.** `setup.mjs` writes the absolute
+  path of the runtime that launched it (`process.execPath` — the `bun`
+  binary when run under Bun, the `node` binary when run under Node) into
+  hook commands, so a harness that cannot find `bun` or `node` on its
+  `PATH` still works. When wiring hooks by hand, use an absolute
+  `bun`/`node` path instead of a bare `bun`.
 - **Check the state file exists:** `.ralph/<run-id>.json` in the session's
   working directory, mode `0o600`. If it is missing, the run never started
   or was started in a different working directory.
@@ -31,9 +33,10 @@ modes below. State and locking details live in
   message did not end with a `[ralph:<id>:<n>:retry]` marker. The marker
   must be the last line of the message.
 - **Stop replays even after `done`:** the completion promise was not
-  emitted as the last `<promise>…</promise>` tag immediately before the
-  `done` marker, or the promise text differs after whitespace normalization
-  (see `references/state.md`).
+  emitted as the last `<promise>…</promise>` tag anywhere in the
+  message (earlier tags are ignored as quoted prose), the `done` marker
+  was not the last line of the message, or the promise text differs after
+  whitespace normalization (see `references/state.md`).
 - **Session owner mismatch:** a run bound to one session will not replay
   in another. Resume explicitly with `resume <run-id>` to rebind.
 
@@ -49,11 +52,17 @@ modes below. State and locking details live in
 
 ## OpenCode 2
 
-- The plugin is `skills/ralph-loop-glue/adapters/opencode` (registered in
-  `opencode.jsonc` `plugins`); the command file is
+- The plugin source is `skills/ralph-loop-glue/adapters/opencode`
+  (`index.js`). `setup.mjs` does not edit `opencode.jsonc`: unless an
+  existing `opencode.json`/`opencode.jsonc` already lists the adapter
+  directory in `plugins`, it installs a shim at
+  `<opencode config dir>/plugins/ralph-loop-glue.js` (by default
+  `~/.config/opencode/plugins/ralph-loop-glue.js`) that re-exports
+  `adapters/opencode/index.js`. The command file is
   `~/.config/opencode/commands/ralph-loop-glue.md` and uses `$ARGUMENTS`.
-- **No continuation:** the plugin directory is not in `plugins`, or the
-  plugin was not reloaded after setup. Restart OpenCode.
+- **No continuation:** the shim is missing (or the config's `plugins`
+  entry is wrong), or the plugin was not reloaded after setup. Restart
+  OpenCode.
 - **`opencode run` does not accept `--command`:** pass
   `/ralph-loop-glue ...` as the prompt message instead.
 
@@ -113,9 +122,10 @@ new session supplies no owner, the next valid pass marker binds it.
 ### Missing `bun` on harness PATH
 
 Harnesses do not inherit your login-shell `PATH`. `setup.mjs` avoids
-this by writing the absolute `bun` path into hook commands. If you wired
-hooks by hand with a bare `bun`, use an absolute path or `node` (the
-adapters are plain ESM and run under both).
+this by writing the absolute path of the runtime that launched it
+(`process.execPath`) into hook commands. If you wired hooks by hand
+with a bare `bun`, use an absolute `bun`/`node` path (the adapters are
+plain ESM and run under both).
 
 ### Hook approval prompts
 

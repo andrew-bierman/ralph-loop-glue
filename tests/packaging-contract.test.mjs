@@ -66,6 +66,10 @@ test('troubleshooting guide covers all five harnesses and shared failure modes',
   for (const topic of ['bun', 'locked', 'stale', 'ambiguous', 'resume']) {
     assert.match(guide, new RegExp(topic, 'i'), `TROUBLESHOOTING.md must mention ${topic}`)
   }
+  assert.ok(guide.includes('plugins/ralph-loop-glue.js'), 'TROUBLESHOOTING.md must name the OpenCode plugin shim path')
+  assert.ok(!guide.includes('immediately before'), 'TROUBLESHOOTING.md must not claim the promise sits immediately before the done marker')
+  const skill = read('skills/ralph-loop-glue/SKILL.md')
+  assert.ok(!skill.includes('immediately before'), 'SKILL.md must not claim the promise sits immediately before the done marker')
 })
 
 test('state.md documents the serialized lock recovery and promise normalization', () => {
