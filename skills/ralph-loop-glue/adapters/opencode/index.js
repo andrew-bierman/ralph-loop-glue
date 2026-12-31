@@ -10,10 +10,19 @@ export default {
       if (context) event.prompt.text += '\n\n' + context
     })
     const controller = new AbortController()
-    const events = ctx.event.subscribe({
-      types: ['session.execution.succeeded'],
-      signal: controller.signal,
-    })
+    let events
+    try {
+      events = ctx.event.subscribe({
+        types: ['session.execution.succeeded'],
+        signal: controller.signal,
+      })
+    } catch (error) {
+      await admission.dispose()
+      throw error
+    }
+    // Sessions we have already queued a pass for: their next settle is a
+    // continuation, so a missing pass marker can still recover the run.
+    const continuing = new Set()
     void (async () => {
       for await (const event of events) {
         const sessionID = event?.data?.sessionID
@@ -27,14 +36,17 @@ export default {
             : Array.isArray(last.content)
               ? last.content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
               : ''
-          const text = nextPrompt({ cwd: event.location?.directory ?? ctx.location.directory, session: 'opencode:' + sessionID, message })
-          if (text) await ctx.session.prompt({ sessionID, text, delivery: 'queue' })
+          const text = nextPrompt({ cwd: event.location?.directory ?? ctx.location?.directory, session: 'opencode:' + sessionID, message, continuing: continuing.has(sessionID) })
+          if (text) {
+            await ctx.session.prompt({ sessionID, text, delivery: 'queue' })
+            continuing.add(sessionID)
+          }
         } catch (error) {
           console.error('Ralph continuation skipped:', error?.message ?? String(error))
         }
       }
     })().catch(error => {
-      if (!controller.signal.aborted) console.error('Ralph event subscription stopped:', error.message)
+      if (!controller.signal.aborted) console.error('Ralph event subscription stopped:', error?.message ?? String(error))
     })
     return async () => {
       controller.abort()
