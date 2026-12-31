@@ -48,6 +48,8 @@ Try a five-pass run with a clear finish line. The options match Anthropic’s pl
 
 Each run stores its prompt and pass count in `.ralph/<run-id>.json` in the session's working directory (written with `0o600` owner-only permissions; symlinks are ignored and stale `.lock` directories older than 60s are recovered automatically). Use the same skill invocation with `resume <run-id>` (which rebinds the run to the new session when resumed across sessions) or `cancel`. If several runs are active, implicit continuation will not guess and `cancel` requires `cancel <run-id>`. Use the harness's interrupt control to stop an active turn immediately. Keep the state file private and out of commits.
 
+If a run stops replaying, is locked, or will not resume in another session, see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
 ## 🔌 Wire up hooks by hand
 
 Replace `SKILL_DIR` with the absolute path to the installed `ralph-loop-glue` directory. Restart the harness after changing its configuration. To try the skill before configuring the adapter, include “inline mode” in the task. It will run subsequent passes within the same turn.

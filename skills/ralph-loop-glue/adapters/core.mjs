@@ -194,7 +194,7 @@ export function nextPrompt({ cwd, session, message, continuing = false }) {
     if (storedPromise !== undefined && (typeof storedPromise !== 'string' || !storedPromise.trim() || /[<>\r\n]/.test(storedPromise))) return
     // Compare in the same whitespace-normalized form as the claim, so tabs, runs of spaces or edge spaces can still match.
     const promise = storedPromise === undefined ? undefined : normalizePromise(storedPromise)
-    // The claim is the last promise tag (it sits right before the marker); earlier ones may be quoted prose.
+    // The claim is the last promise tag anywhere in the message; earlier ones may be quoted prose.
     const lastClaim = [...message.matchAll(/<promise>([\s\S]*?)<\/promise>/g)].at(-1)?.[1]
     const reportedPromise = lastClaim === undefined ? undefined : normalizePromise(lastClaim)
     const result = match?.[3]
