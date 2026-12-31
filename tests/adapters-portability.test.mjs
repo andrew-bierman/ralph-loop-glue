@@ -107,6 +107,20 @@ test('opencode disposes the prompt admission when event subscription fails', asy
   assert.equal(disposed, true)
 })
 
+test('opencode disposes the prompt admission when event subscription rejects', async () => {
+  let disposed = false
+  await assert.rejects(
+    opencodeAdapter.setup({
+      event: { async subscribe() { throw new Error('async boom') } },
+      session: {
+        async hook() { return { async dispose() { disposed = true } } },
+      },
+    }),
+    /async boom/,
+  )
+  assert.equal(disposed, true)
+})
+
 test('opencode tolerates a missing ctx.location', async (t) => {
   const { cwd } = fixture(t)
   const prompts = []

@@ -12,7 +12,7 @@ export default {
     const controller = new AbortController()
     let events
     try {
-      events = ctx.event.subscribe({
+      events = await ctx.event.subscribe({
         types: ['session.execution.succeeded'],
         signal: controller.signal,
       })
